@@ -355,6 +355,13 @@ func TestNativeEnumValuesSurviveMetadata(t *testing.T) {
 		{"MSG_OUTCOME", "via", "backlog"},
 		{"MSG_OUTCOME", "via", "self"},
 		{"BACKLOG", "op", "replay"},
+		{"BACKLOG", "reason", "own"},
+		{"BACKLOG", "reason", "duplicate"},
+		{"BACKLOG", "reason", "full"},
+		{"BACKLOG", "reason", "not_member"},
+		{"BACKLOG", "reason", "OLD"},
+		{"BACKLOG", "reason", "INVALID"},
+		{"BACKLOG", "reason", "TOO_FAR"},
 	} {
 		var m map[string]json.RawMessage
 		_ = json.Unmarshal([]byte(fmt.Sprintf(`{"kind":%q,%q:%q}`, c.kind, c.key, c.value)), &m)

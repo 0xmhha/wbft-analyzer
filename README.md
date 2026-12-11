@@ -449,7 +449,12 @@ be indexed with `reindex replay --db DSN --dataset ID`. The projection records
 view, state, timer generation, observed quorum counts, partial backlog and the
 last imported head or legacy decision claim. It does not execute consensus
 rules. A message's view never replaces the node's view. Stale expirations and
-cancellations of other generations cannot remove the active timer.
+cancellations of other generations cannot remove the active timer. A backlog
+drop removes an entry only when its recorded reason names a queued entry
+(`not_member`, `OLD`, `INVALID`, `TOO_FAR`); `own`, `duplicate` and `full`
+drops were refused before queuing and leave the count unchanged. A drop
+without a recorded reason, as in events normalized before version 14, makes
+the count partial.
 
 `GET /v1/networks/{net}/datasets/{dataset}/replay/window?from_t&to_t&node`
 returns up to 100,000 metadata records with state immediately before the window.

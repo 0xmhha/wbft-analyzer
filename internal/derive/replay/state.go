@@ -190,7 +190,20 @@ func Apply(s *State, e logs.Event) {
 			s.Backlog = &zero
 			s.BacklogPartial = true
 		}
-		switch text(f["op"]) {
+		op := text(f["op"])
+		if op == "drop" {
+			switch text(f["reason"]) {
+			case "own", "duplicate", "full":
+				// Refused before it entered the backlog.
+				return
+			case "not_member", "OLD", "INVALID", "TOO_FAR":
+			default:
+				// Whether the message had entered the backlog is unknown.
+				s.BacklogPartial = true
+				return
+			}
+		}
+		switch op {
 		case "push":
 			*s.Backlog = *s.Backlog + 1
 		case "pop", "drop", "replay":

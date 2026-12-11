@@ -15,7 +15,7 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-const ReplayVersion = "wbft-visual-replay/3"
+const ReplayVersion = "wbft-visual-replay/4"
 
 var ErrReplayIndex = errors.New("replay index is missing or stale; run reindex replay")
 var ErrReplayWindow = errors.New("replay window exceeds 100000 events; narrow the time or node")

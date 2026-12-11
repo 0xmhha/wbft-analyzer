@@ -348,6 +348,17 @@ func Metadata(m map[string]json.RawMessage) map[string]any {
 	if json.Unmarshal(m["op"], &op) == nil && (op == "push" || op == "pop" || op == "drop" || op == "replay") {
 		out["op"] = op
 	}
+	if kind == event.Backlog {
+		// A drop's reason tells whether the message had entered the backlog:
+		// own, duplicate and full drops never did. Only schema values cross.
+		var reason string
+		if json.Unmarshal(m["reason"], &reason) == nil {
+			switch reason {
+			case "own", "duplicate", "full", "not_member", "OLD", "INVALID", "TOO_FAR":
+				out["reason"] = reason
+			}
+		}
+	}
 	return out
 }
 
