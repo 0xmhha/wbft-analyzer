@@ -1,12 +1,14 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ApiError, get, post, type Schemas } from "../api/client";
 import { Pending, useLoad } from "../ui";
+import { newlyFinished } from "../jobs";
 
 type Job = Schemas["StoreReexecJob"];
 
-export function ReexecJobs({ net, dataset, refresh, onResult, onAuth }: {
-  net: number; dataset: number; refresh: number; onResult: (id: number) => void; onAuth: () => void;
+export function ReexecJobs({ net, dataset, refresh, onResult, onAuth, onFinished }: {
+  net: number; dataset: number; refresh: number; onResult: (id: number) => void; onAuth: () => void; onFinished?: () => void;
 }) {
+  const finished = useRef(new Set<number>());
   const sources = useLoad(() => get("/v1/networks/{net}/datasets/{dataset}/reexec-sources", { path: { net, dataset } }), [net, dataset, refresh]);
   const [source, setSource] = useState(""), [from, setFrom] = useState("1"), [to, setTo] = useState("1"), [mode, setMode] = useState("closed");
   const [answerScope,setAnswerScope]=useState("step");
@@ -21,6 +23,8 @@ export function ReexecJobs({ net, dataset, refresh, onResult, onAuth }: {
         const result = await get("/v1/networks/{net}/datasets/{dataset}/reexec-jobs", { path: { net, dataset } });
         if (!live) return;
         setJobs(result.jobs);
+        // A finished job adds a stored run; the caller reloads its run list.
+        if (newlyFinished(result.jobs, finished.current).length) onFinished?.();
         if (result.jobs.some(j => j.status === "queued" || j.status === "running")) timer = setTimeout(load, 2000);
       } catch (e) {
         if (!live) return;
