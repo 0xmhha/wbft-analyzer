@@ -2177,6 +2177,45 @@ annotation was not supplied, an explicit availability note identifies the missin
 fields. A reported zero proposal ID remains a valid value. Decoded calls, logs
 and replay evidence do not fill missing source annotations.
 
+### Capturing execution-state witness sources
+
+`capture state-witness` writes the sources of `ingest state-witness` (above)
+from a running archive node in two steps:
+
+```
+wbft-analyzer capture state-witness --rpc URL [--compare-rpc URL] [--rate R] \
+  --contract ADDR --heights H1,H2,... --root DIR --config FILE [--node ADDR] --out DIR
+wbft-analyzer capture state-witness --manifest-only --contract ADDR --heights H1,H2,... \
+  --root DIR --config FILE --blocks DIR --node ADDR --out DIR --manifest FILE
+```
+
+The exact storage key set follows from stored values: the candidate count
+gives the array entries, the entries give the positions and key heads, and
+nonzero heads give the two key words. For each height the first step therefore
+requests `eth_getProof` repeatedly, starting with the count, until a response
+proves exactly the requested keys and those keys are the complete read set.
+The rule is the reader's own (`statewitness.ProofKeys`). Every response is
+verified under the `stateRoot` of `eth_getBlockByNumber` and decoded before
+anything is written. The last request and the node's response bytes are
+written to `DIR/<height>.req.json` and `.res.json`. `--compare-rpc` sends the
+same final request to a second implementation; its result must be the same
+after hex normalization. `--node`, when given, must be the address that
+`wbft_nodeInfo` reports.
+
+The second step uses no RPC, so it can run after the node has stopped and its
+blocks were exported to `DIR/%012d.rlp` (block 0 is the genesis block). It
+writes the manifest and checks it with the reader of `ingest state-witness`,
+each proof again under its block file's state root; a refused point names
+its height. The output lists each point's candidate count and epoch key
+comparison.
+
+Heights are decimal and repeats are captured once. `--config`, `--out` and
+`--blocks` are relative to `--root`, the directory later given to `ingest
+state-witness`. The contract must be the configured validator contract at
+every height. Existing files are never replaced. Exit codes: 64 usage or an
+existing output, 65 a refused source, 69 an unavailable endpoint, 70 a write
+failure.
+
 ### Independent governance registry transitions
 
 Replay the same checksummed original genesis and complete block sequence with

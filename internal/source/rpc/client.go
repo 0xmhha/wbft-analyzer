@@ -63,6 +63,47 @@ func (c *Client) Batch(ctx context.Context, requests []Request) ([]Answer, error
 	if err != nil {
 		return nil, err
 	}
+	data, err := c.post(ctx, raw)
+	if err != nil {
+		return nil, err
+	}
+	var replies []struct {
+		Version string          `json:"jsonrpc"`
+		ID      int             `json:"id"`
+		Result  json.RawMessage `json:"result"`
+		Error   *Error          `json:"error"`
+	}
+	if err = json.Unmarshal(data, &replies); err != nil {
+		return nil, fmt.Errorf("RPC batch response: %w", err)
+	}
+	out := make([]Answer, len(requests))
+	seen := make([]bool, len(requests))
+	for _, r := range replies {
+		if r.Version != "2.0" || r.ID < 1 || r.ID > len(out) || seen[r.ID-1] || (r.Error == nil && len(r.Result) == 0) || (r.Error != nil && len(r.Result) > 0) {
+			return nil, errors.New("RPC invalid or duplicate response ID")
+		}
+		seen[r.ID-1] = true
+		out[r.ID-1] = Answer{r.Result, r.Error}
+	}
+	for _, v := range seen {
+		if !v {
+			return nil, errors.New("RPC missing response ID")
+		}
+	}
+	return out, nil
+}
+
+// Post sends one request body unchanged and returns the response body
+// unchanged, with the throttle and retries of Batch. The caller checks the
+// JSON-RPC envelope.
+func (c *Client) Post(ctx context.Context, body []byte) ([]byte, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.post(ctx, body)
+}
+
+// post retries transport, throttling and server failures. The caller holds mu.
+func (c *Client) post(ctx context.Context, raw []byte) ([]byte, error) {
 	var last error
 	for attempt := 0; attempt < 4; attempt++ {
 		delay := time.Until(c.next)
@@ -108,33 +149,11 @@ func (c *Client) Batch(ctx context.Context, requests []Request) ([]Answer, error
 		if len(data) > 32<<20 {
 			return nil, errors.New("RPC response exceeds 32 MiB")
 		}
-		var replies []struct {
-			Version string          `json:"jsonrpc"`
-			ID      int             `json:"id"`
-			Result  json.RawMessage `json:"result"`
-			Error   *Error          `json:"error"`
-		}
-		if err = json.Unmarshal(data, &replies); err != nil {
-			return nil, fmt.Errorf("RPC batch response: %w", err)
-		}
-		out := make([]Answer, len(requests))
-		seen := make([]bool, len(requests))
-		for _, r := range replies {
-			if r.Version != "2.0" || r.ID < 1 || r.ID > len(out) || seen[r.ID-1] || (r.Error == nil && len(r.Result) == 0) || (r.Error != nil && len(r.Result) > 0) {
-				return nil, errors.New("RPC invalid or duplicate response ID")
-			}
-			seen[r.ID-1] = true
-			out[r.ID-1] = Answer{r.Result, r.Error}
-		}
-		for _, v := range seen {
-			if !v {
-				return nil, errors.New("RPC missing response ID")
-			}
-		}
-		return out, nil
+		return data, nil
 	}
 	return nil, fmt.Errorf("RPC retries exhausted: %w", last)
 }
+
 func (c *Client) Call(ctx context.Context, out any, method string, params ...any) error {
 	a, err := c.Batch(ctx, []Request{{method, params}})
 	if err != nil {
