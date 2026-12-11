@@ -39,3 +39,9 @@ it("links a correlated cause to its original record",()=>{
  const html=renderToStaticMarkup(createElement(RoundSummary,{data:{decisions:[],entries:[],transitions:[t],transitions_omitted:0,unknown_decisions:0},onPoint:()=>{}}));
  expect(html).toContain(">log-1:9</button>");expect(html).toContain('aria-label="Show cause source log-1:7"');
 });
+
+it("keeps the stored end in normalized UTC when the server reports a local offset",()=>{
+ const bounds={from_t:"2023-11-15T07:13:20+09:00",to_t:"2023-11-15T07:19:59.033000001+09:00"};
+ expect(timeWindow(Date.parse("2023-11-15T07:30:00+09:00"),30000,bounds).to_t).toBe("2023-11-14T22:19:59.033000001Z");
+ expect(timeWindow(Date.parse("2023-11-15T07:30:00+09:00"),30000,{...bounds,to_t:"2023-11-15T07:19:59+09:00"}).to_t).toBe("2023-11-14T22:19:59Z");
+});
