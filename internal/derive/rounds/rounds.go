@@ -55,6 +55,12 @@ func Derive(events []logs.Event) Summary {
 		case event.EngineStart, event.EngineStop:
 			delete(pending, key)
 		case event.TimerFire:
+			// Native timers name their kind; only a current round timer
+			// expiry starts a timeout round change. Legacy log lines
+			// carry no timer field and keep the previous correlation.
+			if timer, named := rec.Fields["timer"]; named && (timer != "round" || rec.Fields["stale"] == true) {
+				continue
+			}
 			if rec.View != nil {
 				r, ok := new(big.Int).SetString(rec.View.Round, 10)
 				if ok {
@@ -75,13 +81,18 @@ func Derive(events []logs.Event) Summary {
 			bins[[3]string{e.Node, e.Profile, v.Round}]++
 			t := Transition{Node: e.Node, Profile: e.Profile, Input: e.Input, Line: e.Line, Wall: e.Wall, Height: v.Seq, Round: v.Round, Cause: "unknown", Confidence: "unknown"}
 			t.Proposer, _ = rec.Fields["next.proposer"].(string)
+			if t.Proposer == "" {
+				t.Proposer, _ = rec.Fields["proposer"].(string)
+			}
 			if cause, ok := rec.Fields["cause"].(string); ok {
 				t.Cause = cause
 				t.CauseInput = e.Input
 				t.CauseLine = e.Line
 				t.Confidence = "recorded"
 			}
-			if p, ok := pending[key]; ok && p.e.Record.View.Seq == v.Seq && p.e.Line < e.Line && !wallBefore(e.Wall, p.e.Wall) && (p.target == "" || p.target == v.Round) {
+			// A cause recorded by the node is kept; correlation only fills
+			// a missing one.
+			if p, ok := pending[key]; ok && t.Confidence != "recorded" && p.e.Record.View.Seq == v.Seq && p.e.Line < e.Line && !wallBefore(e.Wall, p.e.Wall) && (p.target == "" || p.target == v.Round) {
 				before, bok := new(big.Int).SetString(p.e.Record.View.Round, 10)
 				after, aok := new(big.Int).SetString(v.Round, 10)
 				if bok && aok && after.Cmp(before) > 0 {

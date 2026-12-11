@@ -50,3 +50,36 @@ func TestDecisionClaimsArePerNodeAndHeight(t *testing.T) {
 		t.Fatal(out)
 	}
 }
+
+func native(kind event.Kind, h, r string, line int64, fields map[string]any) logs.Event {
+	e := row(kind, "0x"+"1"+"000000000000000000000000000000000000000", h, r, "2026-10-13T00:00:01Z", line)
+	e.Profile, e.Input, e.Run, e.Record.Fields = "wbft@events-v1", "events-1", "r1", fields
+	e.Wall = "2026-10-13T00:00:01." + string(rune('0'+line)) + "Z"
+	return e
+}
+
+// A recorded cause is never replaced by a log correlation, the native
+// proposer key is read, and only a current round timer is a trigger.
+func TestRecordedCauseNativeProposerAndRoundTimer(t *testing.T) {
+	proposer := "0x" + "2" + "000000000000000000000000000000000000000"
+	timer := native(event.TimerFire, "5", "0", 1, map[string]any{"timer": "round", "stale": false})
+	enter := native(event.RoundEnter, "5", "1", 2, map[string]any{"cause": "f_plus_one", "proposer": proposer})
+	out := Derive([]logs.Event{timer, enter})
+	got := out.Transitions[0]
+	if got.Cause != "f_plus_one" || got.Confidence != "recorded" || got.CauseLine != 2 || got.Proposer != proposer {
+		t.Fatal(got)
+	}
+	// Without a recorded cause, a stale timer or a timer other than the
+	// round timer does not explain a round change.
+	plain := native(event.RoundEnter, "5", "1", 2, map[string]any{})
+	for _, f := range []map[string]any{{"timer": "round", "stale": true}, {"timer": "round_proposal", "stale": false}, {"timer": "future", "stale": false}} {
+		x := native(event.TimerFire, "5", "0", 1, f)
+		if got := Derive([]logs.Event{x, plain}).Transitions[0]; got.Cause != "unknown" || got.Confidence != "unknown" {
+			t.Fatal(f, got)
+		}
+	}
+	x := native(event.TimerFire, "5", "0", 1, map[string]any{"timer": "round", "stale": false})
+	if got := Derive([]logs.Event{x, plain}).Transitions[0]; got.Cause != "timeout" || got.Confidence != "log_correlated" {
+		t.Fatal(got)
+	}
+}
