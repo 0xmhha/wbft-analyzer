@@ -84,6 +84,16 @@ func TestSyntheticOriginalGenesisReplay(t *testing.T) {
 	if err != nil || transitions.Protocol != TransitionProtocol || !reflect.DeepEqual(transitions.Execution, report) || len(transitions.Blocks) != 1 || !transitions.Blocks[0].Genesis {
 		t.Fatal("transition mode changed canonical execution or omitted genesis", err)
 	}
+	// Each block records its header time; the parent checks it against the
+	// original header.
+	encodedBlock, err := json.Marshal(transitions.Blocks[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	var recorded map[string]json.RawMessage
+	if err = json.Unmarshal(encodedBlock, &recorded); err != nil || field(recorded, "time") != "0" {
+		t.Fatal("genesis header time not recorded", string(encodedBlock))
+	}
 
 	// Uncles are not WBFT execution inputs. A changed body with an unchanged
 	// committed header must be rejected even when its supplied checksum matches.

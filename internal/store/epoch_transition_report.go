@@ -15,7 +15,7 @@ import (
 // governance operation. Readers must check those original dependencies as well.
 func storedEpochTransitionReport(ctx context.Context, tx pgx.Tx, witness GovernanceTransitionWitness, replay GovernanceExecutionWitness) (executionwitness.TransitionReport, error) {
 	report := witness.Source.Report
-	if witness.DatasetID != replay.DatasetID || witness.ExecutionSnapshot != replay.Snapshot || witness.Blocks != replay.Blocks || witness.Transactions != replay.Transactions || witness.Blocks < 1 || witness.Blocks > executionwitness.MaxBlocks || witness.Transactions < 0 || witness.Transactions > executionwitness.MaxTransactions || report.Protocol != executionwitness.TransitionProtocol || report.Execution.Protocol != executionwitness.Protocol || !reflect.DeepEqual(report.Execution, replay.Source.Report) || witness.Source.Verifier != replay.Source.Verifier {
+	if witness.DatasetID != replay.DatasetID || witness.ExecutionSnapshot != replay.Snapshot || witness.Blocks != replay.Blocks || witness.Transactions != replay.Transactions || witness.Blocks < 1 || witness.Blocks > executionwitness.MaxBlocks || witness.Transactions < 0 || witness.Transactions > executionwitness.MaxTransactions || !executionwitness.SupportedTransitionProtocol(report.Protocol) || report.Execution.Protocol != executionwitness.Protocol || !reflect.DeepEqual(report.Execution, replay.Source.Report) || witness.Source.Verifier != replay.Source.Verifier {
 		return report, ErrGovernanceTransitionBinding
 	}
 	report.Blocks = []executionwitness.BlockTransition{}

@@ -92,7 +92,7 @@ func (c *transitionCapture) beginBlock(header *types.Header, st *state.StateDB, 
 	if err != nil {
 		return err
 	}
-	block := BlockTransition{Index: n.String(), Genesis: genesis, BeforeSystem: accounts, BeforeTransactions: []ContractStorage{}, AfterTransactions: []ContractStorage{}, Finalized: []ContractStorage{}}
+	block := BlockTransition{Index: n.String(), Time: strconv.FormatUint(header.Time, 10), Genesis: genesis, BeforeSystem: accounts, BeforeTransactions: []ContractStorage{}, AfterTransactions: []ContractStorage{}, Finalized: []ContractStorage{}}
 	if genesis {
 		block.BeforeSystem = []ContractStorage{}
 		block.Finalized = accounts
@@ -199,6 +199,7 @@ func (c *transitionCapture) transaction(header *types.Header, tx *types.Transact
 		}
 		point.Effects = registryEffects(point.RegistryBefore, point.RegistryAfter)
 		point.Method, point.ProposalBefore, point.ProposalAfter = proposalContext(c.ctx, tx.Data(), observer.initial, primary, execution, sc)
+		point.ProposalOutcome = proposalOutcome(point.Method, point.ProposalBefore, point.ProposalAfter, execution, strconv.FormatUint(header.Time, 10))
 		if point.RegistryBefore.Status != "observed" || point.RegistryAfter.Status != "observed" {
 			point.Reason = "unavailable_registry_state"
 		} else if len(point.Effects) > 0 {

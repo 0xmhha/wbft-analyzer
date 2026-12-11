@@ -54,7 +54,7 @@ bounds execution time and output and rechecks the binary and sources.
 
 ## Governance transitions
 
-The explicit `--transitions` mode emits `wbft-governance-transitions/1` with
+The explicit `--transitions` mode emits `wbft-governance-transitions/2` with
 the complete unchanged execution report embedded in `execution`. The manifest
 cannot select this mode. It observes configured governance storage accounts
 before system processing, before and after transactions, and after finalization.
@@ -73,7 +73,13 @@ observation. Delegate calls use the actual storage owner.
 Reviewed validator runtime and layout readers check the complete candidate order,
 position and reverse mappings, operators, and public keys. Missing keys are
 explicit; malformed keys or inconsistent layout reads remain unavailable.
-Proposal metadata contains status, counts and calldata digests. Unknown runtime,
+Proposal metadata contains status, counts, calldata digests and the proposal
+expiry; each block records its header time. A proposal outcome is derived only
+from the called contract's receipt logs and the recorded statuses, never by
+rewriting a status: a cancellation is after expiry only when the block time is
+strictly greater than creation time plus expiry, and a failed execution is
+terminal or retryable by the status it leaves. Version 1 reports, without these
+fields, remain readable from storage. Unknown runtime,
 ambiguous authority and unavailable registry state never mean unchanged state.
 
 `verified_transaction_effect` requires a successful effective root CALL to the

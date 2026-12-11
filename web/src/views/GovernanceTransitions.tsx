@@ -1,5 +1,5 @@
 import type {Schemas} from "../api/client";
-import {governanceProposalStatus} from "../governance";
+import {governanceProposalOutcome,governanceProposalStatus} from "../governance";
 
 type Evidence=Schemas["StoreGovernanceTransitionEvidenceList"];
 type Registry=Schemas["ExecutionwitnessRegistryRead"];
@@ -20,6 +20,7 @@ export function GovernanceTransitions({value}:{value:Evidence}){
      <RegistrySummary label="Registry before transaction" value={point.registry_before}/><RegistrySummary label="Registry after transaction" value={point.registry_after}/>
      <h5>Observed registry effects</h5>{point.effects.length?<ul>{point.effects.map((effect,i)=><li key={`${effect.candidate}:${i}`}>{effect.kind.replaceAll("_"," ")}{effect.candidate?": "+effect.candidate:""}</li>)}</ul>:<p>No candidate, order, key or operator effect was established for this transaction.</p>}
      {point.proposal_before&&point.proposal_after&&<p>Proposal {point.proposal_after.id}: status {governanceProposalStatus(Number(point.proposal_before.status))} → {governanceProposalStatus(Number(point.proposal_after.status))}; approvals {point.proposal_before.approved} → {point.proposal_after.approved}; execution count {point.proposal_before.execution_count} → {point.proposal_after.execution_count}.</p>}
+     {point.proposal_outcome&&point.proposal_before&&<p>Outcome from receipt logs: {governanceProposalOutcome(point.proposal_outcome)}{point.proposal_outcome.startsWith("cancelled")&&` (block time ${block.time}, created ${point.proposal_before.created_at}, expiry ${point.proposal_before.proposal_expiry})`}.</p>}
      <details><summary>Observed storage writes ({point.writes.length})</summary><div className="table-scroll"><table aria-label="Replayed governance storage writes"><thead><tr><th>Storage owner</th><th>Observed path</th><th>Instruction</th><th>Retained effect</th></tr></thead><tbody>{point.writes.slice(0,50).map((write,i)=><tr key={i}><td>{write.address}</td><td>{write.path.length?write.path.join("/"):"root"}</td><td>{write.instruction?`SSTORE at ${write.instruction.pc}`:"Instruction unavailable"}</td><td>{write.reverted?"reverted":"retained"}</td></tr>)}</tbody></table></div>{point.writes.length>50&&<p>Showing 50 of {point.writes.length} writes; the API retains the complete bounded observation.</p>}<p>Storage slots, values and keys are represented by digests in the API.</p></details>
     </>}
     {block.epoch_registry&&<RegistrySummary label="Registry at this epoch header" value={block.epoch_registry}/>}

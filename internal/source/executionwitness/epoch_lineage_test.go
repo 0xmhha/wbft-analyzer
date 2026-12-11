@@ -310,3 +310,20 @@ func TestEpochLineageRejectsInvalidSelectorsAndScope(t *testing.T) {
 		t.Fatal("missing epoch header became verified", got)
 	}
 }
+
+// A stored report of the previous protocol has no block times, proposal
+// expiry or proposal outcome; its lineage stays readable.
+func TestEpochLineageReadsPreviousProtocolReport(t *testing.T) {
+	report, epoch := epochLineageFixture()
+	report.Protocol = "wbft-governance-transitions/1"
+	for i := range report.Blocks {
+		report.Blocks[i].Time = ""
+	}
+	if got := TrackEpochEffect(report, 0, 0, "2", epoch); got.Status != "verified_retained_registry_effect" {
+		t.Fatal("stored previous-version report became unreadable", got)
+	}
+	report.Protocol = "wbft-governance-transitions/0"
+	if got := TrackEpochEffect(report, 0, 0, "2", epoch); got.Status != "unverified" {
+		t.Fatal("unknown protocol accepted", got)
+	}
+}

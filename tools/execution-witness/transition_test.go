@@ -1,6 +1,10 @@
 package main
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/ethereum/go-ethereum/crypto"
+)
 
 func TestRegistryOrderChangeIsNotUnchanged(t *testing.T) {
 	a := RegistryCandidate{Address: "0x0000000000000000000000000000000000000101"}
@@ -18,5 +22,20 @@ func TestRegistryOrderChangeIsNotUnchanged(t *testing.T) {
 	after.State = &state
 	if len(registryEffects(before, after)) != 0 {
 		t.Fatal("unchanged order invented an effect")
+	}
+}
+
+// The shared outcome classifier names its event topics by their signatures.
+func TestProposalEventTopics(t *testing.T) {
+	for signature, topic := range map[string]string{
+		"ProposalExecuted(uint256,address,bool)":            topicProposalExecuted,
+		"ProposalFailed(uint256,address,bytes)":             topicProposalFailed,
+		"ProposalExpired(uint256,address)":                  topicProposalExpired,
+		"ProposalCancelled(uint256,address)":                topicProposalCancelled,
+		"ProposalRejected(uint256,address,uint256,uint256)": topicProposalRejected,
+	} {
+		if crypto.Keccak256Hash([]byte(signature)).Hex() != topic {
+			t.Error(signature)
+		}
 	}
 }

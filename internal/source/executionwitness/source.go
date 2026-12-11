@@ -120,6 +120,7 @@ type expectedTransaction struct {
 type snapshot struct {
 	epochs       map[string]*types.EpochInfo
 	extraValid   map[string]bool
+	times        map[string]string
 	manifest     Manifest
 	source       Snapshot
 	files        map[string]originalFile
@@ -228,6 +229,10 @@ func prepare(ctx context.Context, raw []byte, root *os.Root, destination string)
 			return s, ErrSource
 		}
 		h := block.Header
+		if s.times == nil {
+			s.times = map[string]string{}
+		}
+		s.times[input.Index] = strconv.FormatUint(h.Time, 10)
 		if extra, failure := codec.DecodeExtra(h); failure == nil {
 			s.extraValid[input.Index] = true
 			s.epochs[input.Index] = extra.EpochInfo

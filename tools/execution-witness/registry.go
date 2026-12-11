@@ -157,5 +157,5 @@ func readProposal(ctx context.Context, st *state.StateDB, address common.Address
 	if err != nil || st.Error() != nil {
 		return nil, ErrInput
 	}
-	return &ProposalState{ID: id.String(), Status: strconv.FormatUint(uint64(status[31]), 10), Action: action.Hex(), CallData: digest(data), MemberVersion: version.Big().String(), CreatedAt: created.Big().String(), ExecutedAt: executed.Big().String(), Proposer: strings.ToLower(common.BytesToAddress(packed[12:]).Hex()), RequiredApprovals: binary.BigEndian.Uint32(packed[8:12]), Approved: binary.BigEndian.Uint32(packed[4:8]), Rejected: binary.BigEndian.Uint32(packed[:4]), ExecutionCount: st.GetState(address, mapSlot(common.BigToHash(id), 10)).Big().String()}, nil
+	return &ProposalState{ID: id.String(), Status: strconv.FormatUint(uint64(status[31]), 10), Action: action.Hex(), CallData: digest(data), MemberVersion: version.Big().String(), CreatedAt: created.Big().String(), ExecutedAt: executed.Big().String(), Proposer: strings.ToLower(common.BytesToAddress(packed[12:]).Hex()), RequiredApprovals: binary.BigEndian.Uint32(packed[8:12]), Approved: binary.BigEndian.Uint32(packed[4:8]), Rejected: binary.BigEndian.Uint32(packed[:4]), ExecutionCount: st.GetState(address, mapSlot(common.BigToHash(id), 10)).Big().String(), ProposalExpiry: st.GetState(address, stateSlot(0)).Big().String()}, nil
 }

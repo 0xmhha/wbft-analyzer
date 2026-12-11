@@ -615,6 +615,9 @@
           },
           "index": {
             "type": "string"
+          },
+          "time": {
+            "type": "string"
           }
         },
         "required": [
@@ -624,7 +627,8 @@
           "epoch_registry",
           "finalized",
           "genesis",
-          "index"
+          "index",
+          "time"
         ],
         "type": "object"
       },
@@ -895,6 +899,9 @@
           "member_version": {
             "type": "string"
           },
+          "proposal_expiry": {
+            "type": "string"
+          },
           "proposer": {
             "type": "string"
           },
@@ -919,6 +926,7 @@
           "execution_count",
           "id",
           "member_version",
+          "proposal_expiry",
           "proposer",
           "rejected",
           "required_approvals",
@@ -1318,6 +1326,9 @@
               }
             ]
           },
+          "proposal_outcome": {
+            "type": "string"
+          },
           "reason": {
             "type": "string"
           },
@@ -1352,6 +1363,7 @@
           "method",
           "proposal_after",
           "proposal_before",
+          "proposal_outcome",
           "reason",
           "registry_after",
           "registry_before",
