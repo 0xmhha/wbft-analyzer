@@ -18,6 +18,17 @@ wbft-analyzer ingest governance --db "$WBFT_ANALYZER_DB" --name governance-live 
   --proposal 0x1111111111111111111111111111111111111111:0x1
 ```
 
+To keep the source bytes, capture the archive from the node first and ingest the file later:
+
+```sh
+wbft-analyzer capture governance --rpc http://127.0.0.1:8545 --from 0x1 --to 0x40 \
+  --instance 0x1111111111111111111111111111111111111111 \
+  --proposal 0x1111111111111111111111111111111111111111:0x1 --out capture.json
+wbft-analyzer ingest governance --db "$WBFT_ANALYZER_DB" --name governance-capture --archive capture.json
+```
+
+`capture governance` takes the scope flags of the RPC ingest and issues the same requests. It writes the fetched archive as its exact JSON encoding, without a trailing newline, so the file SHA-256 is the source digest that `ingest governance --rpc` records for the same replies. Its envelopes are client-reconstructed, as in the RPC ingest. The file is created only if it does not exist (mode 0600), and it is read back and normalized before the command succeeds. The output reports the file SHA-256, the call count and the operation, fault and gap counts. Gap rows recorded after the range whose bounds overlap it are kept, as the reader accepts them. A scope that the reader refuses, including a range of more than 1,024 indices, exits with 64 before any request.
+
 The range and selections are explicit. Instance and proposal flags are repeatable. Archive input cannot be combined with RPC selectors. Proposal history may contain operations outside the bounded range and is stored under its own original request ordinal and scope.
 
 The database stores the normalized capture, original envelope digests, source digest, and request-linked operation, fault/gap, historical state, proposal, and validator-change rows. It never retains the archive file, endpoint, opaque calldata, log data, arbitrary description, or error message. Completion and all rows commit together. An identical capture is skipped; a reused name with changed source configuration or normalized content is refused. Available empty results report zero operations; unavailable operation calls report a null count. A legacy gap with unknown bounds remains distinct from a known zero bound.

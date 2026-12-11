@@ -54,14 +54,10 @@ func runGovernance(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "invalid governance input selection")
 		return exitUsage
 	}
-	keys := []governance.ProposalKey{}
-	for _, value := range proposals {
-		parts := strings.Split(value, ":")
-		if len(parts) != 2 {
-			fmt.Fprintln(stderr, "invalid governance proposal scope")
-			return exitUsage
-		}
-		keys = append(keys, governance.ProposalKey{Instance: parts[0], ID: parts[1]})
+	keys, ok := proposalScopes(proposals)
+	if !ok {
+		fmt.Fprintln(stderr, "invalid governance proposal scope")
+		return exitUsage
 	}
 	if *url != "" {
 		if _, err := governance.Requests(*from, *to, instances, keys); err != nil {
@@ -121,4 +117,18 @@ func runGovernance(args []string, stdout, stderr io.Writer) int {
 		return exitInternal
 	}
 	return exitOK
+}
+
+// proposalScopes splits instance:hex-id proposal flags. The capture and the
+// RPC ingest share it, so that equal flags fetch equal archives.
+func proposalScopes(values []string) ([]governance.ProposalKey, bool) {
+	keys := []governance.ProposalKey{}
+	for _, value := range values {
+		parts := strings.Split(value, ":")
+		if len(parts) != 2 {
+			return nil, false
+		}
+		keys = append(keys, governance.ProposalKey{Instance: parts[0], ID: parts[1]})
+	}
+	return keys, true
 }

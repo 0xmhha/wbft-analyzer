@@ -9,6 +9,7 @@
 //	wbft-analyzer ingest  run --manifest FILE [--report FILE ...]
 //	wbft-analyzer ingest  range --rpc URL --from N --to M
 //	wbft-analyzer capture state-witness --rpc URL --contract ADDR --heights H,... --root DIR --config FILE --out DIR
+//	wbft-analyzer capture governance --rpc URL --from HEX --to HEX --out FILE
 //	wbft-analyzer follow  --rpc URL --from N
 //	wbft-analyzer reindex --dataset NAME
 //	wbft-analyzer export  --dataset NAME --out DIR
