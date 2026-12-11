@@ -169,3 +169,59 @@ func TestGovernanceUnavailableAndEmptyCounts(t *testing.T) {
 		}
 	}
 }
+
+// A capture window inside a rebuild gap stores the gap reported from the
+// record after the window, so the window counts one gap instead of complete
+// history with no operations.
+func TestGovernanceWindowInsideRebuildGap(t *testing.T) {
+	s, _ := testStore(t)
+	ctx := context.Background()
+	if _, err := s.Migrate(ctx); err != nil {
+		t.Fatal(err)
+	}
+	a, sha := governanceFixture(t)
+	a.From, a.To = "0x1", "0x400"
+	plan, err := governance.Requests(a.From, a.To, a.Instances, a.Proposals)
+	if err != nil || len(plan) != len(a.Replies) {
+		t.Fatal(err)
+	}
+	gap := map[string]any{"number": "0x5dc", "kind": "gap", "instance": "0x0000000000000000000000000000000000000000", "what": "synthetic", "gapFrom": "0x1", "gapTo": "0x5dc"}
+	for i, q := range plan {
+		a.Replies[i].Params = q.Params
+		var env map[string]json.RawMessage
+		if err = json.Unmarshal(a.Replies[i].Response, &env); err != nil {
+			t.Fatal(err)
+		}
+		switch q.Method {
+		case "wbft_govOps", "wbft_validatorChanges":
+			env["result"] = json.RawMessage(`[]`)
+		case "wbft_mirrorFaults":
+			env["result"], _ = json.Marshal([]any{gap})
+		case "wbft_mirrorState":
+			var state map[string]json.RawMessage
+			if err = json.Unmarshal(env["result"], &state); err != nil {
+				t.Fatal(err)
+			}
+			state["number"], _ = json.Marshal(a.To)
+			env["result"], _ = json.Marshal(state)
+		}
+		a.Replies[i].Response, _ = json.Marshal(env)
+	}
+	snap, err := governance.Normalize(a)
+	if err != nil {
+		t.Fatal("capture inside a rebuild gap refused", err)
+	}
+	d, release, err := s.BeginGovernance(ctx, NetworkKey{ChainID: snap.Before.ChainID, GenesisHash: snap.Before.GenesisHash}, "inside-gap", json.RawMessage(`{}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer release()
+	info, err := s.PutGovernance(ctx, d.ID, "archive", sha, a)
+	if err != nil || info.Operations == nil || *info.Operations != 0 || info.Gaps == nil || *info.Gaps != 1 {
+		t.Fatal(info, err)
+	}
+	var number, from, to string
+	if err = s.pool.QueryRow(ctx, `SELECT number::text,gap_from::text,gap_to::text FROM gov_gaps WHERE dataset_id=$1`, d.ID).Scan(&number, &from, &to); err != nil || number != "1500" || from != "1" || to != "1500" {
+		t.Fatal(number, from, to, err)
+	}
+}
