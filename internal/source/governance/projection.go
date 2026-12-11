@@ -79,6 +79,8 @@ func faults(raw json.RawMessage, from, to uint64) ([]Fault, error) {
 		return nil, ErrInvalid
 	}
 	out := make([]Fault, 0, len(rows))
+	type gapKey struct{ number, from, to uint64 }
+	gaps := map[gapKey]bool{}
 	for _, row := range rows {
 		var w struct {
 			Number   string  `json:"number"`
@@ -88,26 +90,42 @@ func faults(raw json.RawMessage, from, to uint64) ([]Fault, error) {
 			GapFrom  *string `json:"gapFrom"`
 			GapTo    *string `json:"gapTo"`
 		}
-		if decode(row, &w, "number", "kind", "instance", "what") != nil || !within(w.Number, from, to) || !fixed(w.Instance, 20) || len(w.What) > 4096 {
+		if decode(row, &w, "number", "kind", "instance", "what") != nil || !fixed(w.Instance, 20) || len(w.What) > 4096 {
 			return nil, ErrInvalid
 		}
+		n, ok := uint64Of(w.Number)
+		if !ok {
+			return nil, ErrInvalid
+		}
+		inside := within(w.Number, from, to)
 		f := Fault{Number: w.Number, Kind: w.Kind, Instance: strings.ToLower(w.Instance), Description: summary([]byte(w.What)), GapFrom: w.GapFrom, GapTo: w.GapTo}
 		switch w.Kind {
 		case "gap":
 			if (w.GapFrom == nil) != (w.GapTo == nil) {
 				return nil, ErrInvalid
 			}
-			if w.GapFrom != nil {
-				a, aOK := uint64Of(*w.GapFrom)
-				b, bOK := uint64Of(*w.GapTo)
-				n, _ := uint64Of(w.Number)
-				if !aOK || !bOK || b < a || b > n {
+			if w.GapFrom == nil {
+				// Without bounds only the record index places the gap.
+				if !inside {
 					return nil, ErrInvalid
 				}
-				f.BoundsKnown = true
+				break
 			}
+			a, aOK := uint64Of(*w.GapFrom)
+			b, bOK := uint64Of(*w.GapTo)
+			if !aOK || !bOK || b < a || b > n {
+				return nil, ErrInvalid
+			}
+			// A gap is recorded at or after its last block, so a gap that
+			// covers part of the window can be recorded after it. Such a row
+			// is kept only for that overlap; each gap is reported once.
+			if !inside && (a > to || b < from) || gaps[gapKey{n, a, b}] {
+				return nil, ErrInvalid
+			}
+			gaps[gapKey{n, a, b}] = true
+			f.BoundsKnown = true
 		case "history", "writes", "flags", "projection", "audit", "epoch":
-			if w.GapFrom != nil || w.GapTo != nil {
+			if !inside || w.GapFrom != nil || w.GapTo != nil {
 				return nil, ErrInvalid
 			}
 		default:
