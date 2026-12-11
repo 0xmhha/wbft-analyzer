@@ -27,7 +27,8 @@ func TestRun(t *testing.T) {
 		{[]string{"serve", "--db", "x", "--auth", "oidc"}, exitUnavailable, "--auth oidc is not available yet"},
 		{[]string{"ingest", "reports", "r.json"}, exitUsage, "Usage: wbft-analyzer ingest reports"},
 		{[]string{"ingest", "range"}, exitUsage, "Usage of ingest range"},
-		{[]string{"capture"}, exitUsage, "Usage: wbft-analyzer capture state-witness"},
+		{[]string{"capture"}, exitUsage, "Usage: wbft-analyzer capture state-witness|governance"},
+		{[]string{"capture", "governance", "-h"}, exitOK, "ingest governance --archive"},
 		{[]string{"capture", "state-witness", "-h"}, exitOK, "--manifest-only"},
 	} {
 		var stdout, stderr bytes.Buffer
