@@ -24,5 +24,13 @@ export function eventClass(e: LogEvent): string {
 export function timeWindow(anchor: number, span: number, bounds: { from_t: string | null; to_t: string | null }) {
   const min = Date.parse(bounds.from_t || ""), max = Date.parse(bounds.to_t || "");
   const a = Math.max(min, Math.min(anchor, Math.max(min, max - span)));
-  return { from_t: new Date(a).toISOString(), to_t: new Date(Math.min(max, a + span)).toISOString() };
+  // Date.parse drops sub-millisecond digits; a window reaching the stored end
+  // keeps that end verbatim so the last records stay inside it.
+  return { from_t: new Date(a).toISOString(), to_t: a + span >= max ? utcStamp(bounds.to_t || "") : new Date(a + span).toISOString() };
+}
+/** RFC 3339 with any offset to UTC "Z", keeping every fractional digit. */
+function utcStamp(value: string): string {
+  const m = /^(.*T\d\d:\d\d:\d\d)(\.\d+)?(Z|[+-]\d\d:\d\d)$/.exec(value);
+  if (!m) return new Date(Date.parse(value)).toISOString();
+  return new Date(`${m[1]}${m[3]}`).toISOString().replace(/\.000Z$/, `${m[2] || ""}Z`);
 }

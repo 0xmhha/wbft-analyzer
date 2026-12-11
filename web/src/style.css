@@ -72,6 +72,8 @@ th { font-weight: 500; color: var(--muted); border-bottom: 1px solid var(--line)
 label { display: block; margin: 8px 0; }
 
 .table-scroll { overflow: auto; max-height: 65vh; }
+/* On a narrow screen a wide table scrolls by itself instead of widening the page. */
+@media (max-width: 600px) { table { display: block; max-width: 100%; overflow-x: auto; } .table-scroll table { display: table; max-width: none; } }
 .participation thead { position: sticky; top: 0; background: var(--bg, #fff); }
 .seal { font-size: 1.25rem; }
 .seal-included { color: #246e93; }
@@ -100,6 +102,7 @@ article pre { overflow: auto; max-height: 24rem; }
 .controls { gap: .5rem; display: flex; flex-wrap: wrap; align-items: center; }
 
 .replay-canvas { display:block; width:100%; min-width:900px; cursor:crosshair; }
+@media (max-width: 600px) { .replay-canvas { min-width: 0; } }
 .replay > label input[type="range"] {width:100%;}
 
 .message-latency figure rect { transform-box: fill-box; transform-origin: bottom; animation: message-bar-grow 400ms ease both; }
