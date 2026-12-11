@@ -2,6 +2,7 @@ package scenario
 
 import (
 	"github.com/0xmhha/wbft/conformance/sim"
+	"github.com/0xmhha/wbft/consensus/runner"
 	"testing"
 	"time"
 )
@@ -58,5 +59,36 @@ func TestExecutionIdentityPinsWallClockPhase(t *testing.T) {
 	secondHash, err := ExecutionHash(sc)
 	if err != nil || secondHash == phaseHash {
 		t.Fatal("wall second omitted", err)
+	}
+}
+
+// Every receive and application option a built scenario sets on a node is
+// part of the identity.
+func TestExecutionIdentityPinsReceiveAndApplicationOptions(t *testing.T) {
+	nodes, links := completeFixture()
+	d := []time.Duration{time.Millisecond}
+	sc, err := Build(nodes, links, sim.Params{RequestTimeoutSeconds: 2, BlockPeriodSeconds: 1, EpochLength: 100}, d, d, sim.Stop{Height: 3, Duration: time.Minute})
+	if err != nil {
+		t.Fatal(err)
+	}
+	base, err := ExecutionHash(sc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, change := range map[string]func(*sim.NodeSpec){
+		"next height": func(n *sim.NodeSpec) {
+			n.NextHeight = &runner.NextHeightLimits{Entries: 1, Bytes: 1, PerPeer: 1, PerSource: 1}
+		},
+		"build queue": func(n *sim.NodeSpec) { n.BuildQueuePolicy = "serial-latest" },
+		"done result": func(n *sim.NodeSpec) { n.BuildDoneResult = "failed" },
+		"sealing":     func(n *sim.NodeSpec) { n.Sealing = &sim.SealingProfile{ResultCapacity: 1} },
+	} {
+		x := sc
+		x.Nodes = append([]sim.NodeSpec(nil), sc.Nodes...)
+		change(&x.Nodes[0])
+		got, err := ExecutionHash(x)
+		if err != nil || got == base {
+			t.Error(name, "not pinned", err)
+		}
 	}
 }

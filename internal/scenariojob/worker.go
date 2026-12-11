@@ -145,15 +145,7 @@ func Load(ctx context.Context, s *store.Store, path string) (*Worker, error) {
 		for i := range seeds {
 			seeds[i] = int64(i + 1)
 		}
-		if !filepath.IsAbs(spec.Chain) {
-			spec.Chain = filepath.Join(filepath.Dir(path), spec.Chain)
-		}
-		if spec.Events != "" && !filepath.IsAbs(spec.Events) {
-			spec.Events = filepath.Join(filepath.Dir(path), spec.Events)
-		}
-		if spec.TransportManifest != "" && !filepath.IsAbs(spec.TransportManifest) {
-			spec.TransportManifest = filepath.Join(filepath.Dir(path), spec.TransportManifest)
-		}
+		resolveSourcePaths(&spec, path)
 		request := FitRequest{TransportManifest: spec.TransportManifest, RuntimeManifest: spec.RuntimeManifest, ChainPath: spec.Chain, EventManifest: spec.Events, Options: scenario.FitOptions{ProcessingPolicy: spec.ProcessingPolicy, ProcessingWorkers: spec.ProcessingWorkers, Model: spec.Model, WireMetric: spec.WireMetric, TransportInputs: spec.TransportInputs, Dataset: spec.Dataset, From: spec.From, To: spec.To, Origin: origin, Until: duration, Clock: pairs.Clock{Model: spec.Clock, SkewMS: spec.SkewMS}, Seeds: seeds, Runtime: spec.Runtime, Coverage: spec.Coverage}}
 		raw, err := json.Marshal(spec)
 		if err != nil {
@@ -285,4 +277,14 @@ func (w *Worker) ExecuteNext(ctx context.Context, owner string) (bool, error) {
 	cleanup, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	return true, w.store.FinishScenarioJob(cleanup, j.ID, owner, status, issue)
+}
+
+// resolveSourcePaths reads relative input paths from the configuration
+// file's directory, not from the process working directory.
+func resolveSourcePaths(spec *SourceSpec, config string) {
+	for _, p := range []*string{&spec.Chain, &spec.Events, &spec.TransportManifest, &spec.RuntimeManifest} {
+		if *p != "" && !filepath.IsAbs(*p) {
+			*p = filepath.Join(filepath.Dir(config), *p)
+		}
+	}
 }
