@@ -433,3 +433,70 @@ func TestExecutionFullHistoryScopeBoundary(t *testing.T) {
 	}
 
 }
+
+func proposalExecutedLog(instance string, id uint64, success bool) executionwitness.Log {
+	data := make([]byte, 32)
+	if success {
+		data[31] = 1
+	}
+	sum := sha256.Sum256(data)
+	return executionwitness.Log{Address: instance, Topics: []string{proposalExecutedTopic, fmt.Sprintf("0x%064x", id), "0x" + strings.Repeat("0", 24) + strings.Repeat("1", 40)}, Data: executionwitness.Digest{SHA256: hex.EncodeToString(sum[:]), Bytes: 32}}
+}
+
+// The replayed completion log names the proposal a call executed. A source
+// that did not report it keeps its result and shows the observed proposal.
+func TestExecutingProposalComparesWithReplayedCompletionLog(t *testing.T) {
+	succeeded := func(logs ...executionwitness.Log) (GovernanceExecutionEvidence, governance.Operation) {
+		entry, op := executionComparisonFixture()
+		entry.Point.ReceiptStatus = "succeeded"
+		entry.Point.Frames[0].Status, entry.Point.Frames[0].ABIStatus, entry.Point.Frames[0].ErrorName = "succeeded", "", ""
+		entry.Point.Logs = logs
+		op.Effective, op.Result, op.ErrorName, op.ResultValue = true, "success", "", sourceText("success")
+		op.Logs = []governance.Log{}
+		for _, l := range logs {
+			op.Logs = append(op.Logs, governance.Log{Address: l.Address, Topics: l.Topics, Data: governance.Bytes{SHA256: l.Data.SHA256, Length: l.Data.Bytes}})
+		}
+		return entry, op
+	}
+	id := func(s string) *string { return &s }
+	for _, test := range []struct {
+		name, status, executing, observed string
+		claim                             *string
+		logs                              func(instance string) []executionwitness.Log
+	}{
+		{"old capture", "matched", "not_reported", "0x2", nil, func(a string) []executionwitness.Log { return []executionwitness.Log{proposalExecutedLog(a, 2, true)} }},
+		{"soft failure", "matched", "not_reported", "0x2", nil, func(a string) []executionwitness.Log { return []executionwitness.Log{proposalExecutedLog(a, 2, false)} }},
+		{"reported", "matched", "matched", "0x2", id("0x2"), func(a string) []executionwitness.Log { return []executionwitness.Log{proposalExecutedLog(a, 2, true)} }},
+		{"wrong report", "mismatch", "mismatch", "0x2", id("0x1"), func(a string) []executionwitness.Log { return []executionwitness.Log{proposalExecutedLog(a, 2, true)} }},
+		{"no execution", "matched", "not_applicable", "", nil, func(string) []executionwitness.Log { return nil }},
+		{"claimed without log", "mismatch", "mismatch", "", id("0x2"), func(string) []executionwitness.Log { return nil }},
+		{"two completions", "matched", "ambiguous", "", nil, func(a string) []executionwitness.Log {
+			return []executionwitness.Log{proposalExecutedLog(a, 1, true), proposalExecutedLog(a, 2, true)}
+		}},
+		{"other contract", "matched", "not_applicable", "", nil, func(string) []executionwitness.Log {
+			return []executionwitness.Log{proposalExecutedLog("0x"+strings.Repeat("9", 40), 2, true)}
+		}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			entry, op := succeeded(test.logs("0x" + strings.Repeat("2", 40))...)
+			op.ExecutingProposalID = test.claim
+			compareExecutionOperation(&entry, op)
+			observed := ""
+			if entry.ObservedExecutingProposalID != nil {
+				observed = *entry.ObservedExecutingProposalID
+			}
+			if entry.Status != test.status || entry.ExecutingProposalStatus != test.executing || observed != test.observed {
+				t.Fatal(entry.Status, entry.Reason, entry.ExecutingProposalStatus, observed)
+			}
+			if test.status == "mismatch" && entry.Reason != "executing_proposal_mismatch" {
+				t.Fatal(entry.Reason)
+			}
+		})
+	}
+	// A reverted call has no completion log; nothing is claimed.
+	entry, op := executionComparisonFixture()
+	compareExecutionOperation(&entry, op)
+	if entry.ExecutingProposalStatus != "not_applicable" || entry.ObservedExecutingProposalID != nil {
+		t.Fatal(entry)
+	}
+}

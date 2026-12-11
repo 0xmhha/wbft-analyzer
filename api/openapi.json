@@ -13982,6 +13982,23 @@
             ],
             "type": "string"
           },
+          "executing_proposal_status": {
+            "enum": [
+              "unverified",
+              "not_applicable",
+              "not_reported",
+              "matched",
+              "mismatch",
+              "ambiguous"
+            ],
+            "type": "string"
+          },
+          "observed_executing_proposal_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "point": {
             "$ref": "#/components/schemas/ExecutionwitnessTransaction"
           },
@@ -13995,6 +14012,7 @@
               "outcome_mismatch",
               "outcome_unavailable",
               "logs_mismatch",
+              "executing_proposal_mismatch",
               "matched"
             ],
             "type": "string"
@@ -14014,6 +14032,8 @@
         "required": [
           "binding",
           "error_status",
+          "executing_proposal_status",
+          "observed_executing_proposal_id",
           "point",
           "reason",
           "status",
@@ -14040,6 +14060,17 @@
             },
             "type": "array"
           },
+          "executing_proposal_status": {
+            "enum": [
+              "unverified",
+              "not_applicable",
+              "not_reported",
+              "matched",
+              "mismatch",
+              "ambiguous"
+            ],
+            "type": "string"
+          },
           "status": {
             "enum": [
               "unverified",
@@ -14056,6 +14087,7 @@
         "required": [
           "error_status",
           "evidence",
+          "executing_proposal_status",
           "status",
           "truncated"
         ],
