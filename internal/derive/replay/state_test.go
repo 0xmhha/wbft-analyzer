@@ -105,3 +105,34 @@ func TestBacklogReplayLeavesBacklog(t *testing.T) {
 		t.Fatal(s.Backlog)
 	}
 }
+
+// A message dropped before it entered the backlog (own, duplicate, full)
+// leaves the backlog unchanged; a queued entry dropped later leaves it. A
+// drop without a recorded reason cannot be placed and makes the count partial.
+func TestBacklogDropOnlyRemovesQueuedEntries(t *testing.T) {
+	s := New("n")
+	Apply(&s, record(event.Backlog, 1, map[string]any{"op": "push"}))
+	Apply(&s, record(event.Backlog, 2, map[string]any{"op": "push"}))
+	for i, reason := range []string{"own", "duplicate", "full"} {
+		Apply(&s, record(event.Backlog, int64(3+i), map[string]any{"op": "drop", "reason": reason}))
+	}
+	if s.Backlog == nil || *s.Backlog != 2 || !s.BacklogPartial {
+		t.Fatal("rejected message left the backlog", s.Backlog != nil && *s.Backlog == 2, s.BacklogPartial)
+	}
+	for i, reason := range []string{"OLD", "not_member"} {
+		Apply(&s, record(event.Backlog, int64(6+i), map[string]any{"op": "drop", "reason": reason}))
+	}
+	if *s.Backlog != 0 {
+		t.Fatal("queued entry dropped at replay stayed", *s.Backlog)
+	}
+	s = New("n")
+	Apply(&s, record(event.Backlog, 1, map[string]any{"backlogs_size": "3"}))
+	Apply(&s, record(event.Backlog, 2, map[string]any{"op": "drop", "reason": "duplicate"}))
+	if *s.Backlog != 3 || s.BacklogPartial {
+		t.Fatal("rejected message changed an exact count", *s.Backlog, s.BacklogPartial)
+	}
+	Apply(&s, record(event.Backlog, 3, map[string]any{"op": "drop"}))
+	if !s.BacklogPartial {
+		t.Fatal("drop without a reason kept the count exact")
+	}
+}

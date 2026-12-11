@@ -34,3 +34,14 @@ it("removes a backlog entry taken out for processing, as the server fold does",(
  const s=empty("n");for(const op of ["push","push","replay"])apply(s,{...base,kind:"BACKLOG",fields:{op}});
  expect(s.backlog).toBe(1);
 });
+
+it("keeps the backlog for messages dropped before they entered it, as the server fold does",()=>{
+ const s=empty("n");for(const op of ["push","push"])apply(s,{...base,kind:"BACKLOG",fields:{op}});
+ for(const reason of ["own","duplicate","full"])apply(s,{...base,kind:"BACKLOG",fields:{op:"drop",reason}});
+ expect(s.backlog).toBe(2);
+ for(const reason of ["OLD","not_member"])apply(s,{...base,kind:"BACKLOG",fields:{op:"drop",reason}});
+ expect(s.backlog).toBe(0);
+ const exact=empty("n");apply(exact,{...base,kind:"BACKLOG",fields:{backlogs_size:"3"}});apply(exact,{...base,kind:"BACKLOG",fields:{op:"drop",reason:"duplicate"}});
+ expect(exact.backlog).toBe(3);expect(exact.backlog_partial).toBe(false);
+ apply(exact,{...base,kind:"BACKLOG",fields:{op:"drop"}});expect(exact.backlog_partial).toBe(true);
+});
