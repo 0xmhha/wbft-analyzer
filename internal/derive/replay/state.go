@@ -193,7 +193,7 @@ func Apply(s *State, e logs.Event) {
 		switch text(f["op"]) {
 		case "push":
 			*s.Backlog = *s.Backlog + 1
-		case "pop", "drop":
+		case "pop", "drop", "replay":
 			if *s.Backlog > 0 {
 				*s.Backlog = *s.Backlog - 1
 			} else {

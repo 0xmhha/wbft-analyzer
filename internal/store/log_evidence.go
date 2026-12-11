@@ -55,7 +55,10 @@ func (s *Store) ResolveLogEvidence(ctx context.Context, dataset int64, report, o
 	if err != nil {
 		return out, err
 	}
-	if in.Kind != "log" || in.Node == "" || in.SHA256 == "" || p.Node != "" && p.Node != in.Node {
+	// Event pointers name records of a log or an event-stream input; log
+	// pointers only those of a log input.
+	sourceKind := in.Kind == "log" || p.Kind == "event" && in.Kind == "events"
+	if !sourceKind || in.Node == "" || in.SHA256 == "" || p.Node != "" && p.Node != in.Node {
 		out.Status = "pointer_mismatch"
 		return out, nil
 	}

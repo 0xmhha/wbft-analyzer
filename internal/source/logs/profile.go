@@ -211,7 +211,7 @@ func safeEnum(k, v string) bool {
 	case "what":
 		vs = "PREPARE|COMMIT|ROUND_CHANGE|F_PLUS_ONE"
 	case "timer":
-		vs = "round|retry"
+		vs = "round|retry|future|round_proposal"
 	case "action":
 		vs = "handle"
 	case "outcome":
@@ -223,9 +223,9 @@ func safeEnum(k, v string) bool {
 	case "state", "old.state", "new.state":
 		vs = "Accept request|Preprepared|Prepared|Committed"
 	case "branch":
-		vs = "INITIAL|CATCH_UP|CHANGE_ROUND"
+		vs = "INITIAL|CATCH_UP|CHANGE_ROUND|ROUND_CHANGE"
 	case "via":
-		vs = "local|direct|relay"
+		vs = "local|direct|relay|backlog|self"
 	default:
 		return false
 	}

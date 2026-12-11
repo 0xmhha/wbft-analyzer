@@ -326,3 +326,40 @@ func TestSameBlockTransitionMetadataContext(t *testing.T) {
 		}
 	}
 }
+
+// A writer that lost records reports them with a schema-valid "dropped"
+// record. Reading continues; the loss and the resulting gap stay visible.
+func TestDroppedRecordIsCountedAndReadingContinues(t *testing.T) {
+	lines := bytes.Split(bytes.TrimSpace(fixture(t)), []byte("\n"))
+	node := "0x24667eecdc879d40c9396d604ef787f341fff494"
+	dropped := []byte(`{"v":1,"type":"dropped","node":"` + node + `","run":"sim-7-24667eec-1","count":3,"from_seq":2}`)
+	third := bytes.Replace(lines[2], []byte(`"seq":2`), []byte(`"seq":5`), 1)
+	var records []logs.Event
+	st, err := Read(context.Background(), bytes.NewReader(bytes.Join([][]byte{lines[0], lines[1], dropped, third}, []byte("\n"))), node, "e1", func(e logs.Event) error { records = append(records, e); return nil })
+	if err != nil || st.Dropped != 3 || st.SequenceGaps != 1 || st.Events != 3 || st.Malformed != 0 || len(records) != 3 || records[2].Line != 4 {
+		t.Fatal(st, err, records)
+	}
+	// A loss report of another node is still a source identity error.
+	other := bytes.Replace(dropped, []byte(node), []byte("0x"+strings.Repeat("1", 40)), 1)
+	if _, err = Read(context.Background(), bytes.NewReader(bytes.Join([][]byte{lines[0], other}, []byte("\n"))), node, "e1", func(logs.Event) error { return nil }); err == nil {
+		t.Fatal("loss report of another node accepted")
+	}
+}
+
+// Every schema value of these closed fields survives metadata normalization.
+func TestNativeEnumValuesSurviveMetadata(t *testing.T) {
+	for _, c := range []struct{ kind, key, value string }{
+		{"ROUND_ENTER", "branch", "ROUND_CHANGE"},
+		{"TIMER_ARM", "timer", "future"},
+		{"TIMER_FIRE", "timer", "round_proposal"},
+		{"MSG_OUTCOME", "via", "backlog"},
+		{"MSG_OUTCOME", "via", "self"},
+		{"BACKLOG", "op", "replay"},
+	} {
+		var m map[string]json.RawMessage
+		_ = json.Unmarshal([]byte(fmt.Sprintf(`{"kind":%q,%q:%q}`, c.kind, c.key, c.value)), &m)
+		if got := Metadata(m)[c.key]; got != c.value {
+			t.Errorf("%s.%s=%s dropped: %v", c.kind, c.key, c.value, got)
+		}
+	}
+}

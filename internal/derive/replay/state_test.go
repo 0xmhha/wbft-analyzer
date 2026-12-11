@@ -94,3 +94,14 @@ func TestSeekMatchesWholePrefixAtArbitraryTimes(t *testing.T) {
 		}
 	}
 }
+
+// A backlog entry taken out for processing ("replay") leaves the backlog.
+func TestBacklogReplayLeavesBacklog(t *testing.T) {
+	s := New("n")
+	Apply(&s, record(event.Backlog, 1, map[string]any{"op": "push"}))
+	Apply(&s, record(event.Backlog, 2, map[string]any{"op": "push"}))
+	Apply(&s, record(event.Backlog, 3, map[string]any{"op": "replay"}))
+	if s.Backlog == nil || *s.Backlog != 1 {
+		t.Fatal(s.Backlog)
+	}
+}

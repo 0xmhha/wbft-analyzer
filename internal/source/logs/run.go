@@ -19,12 +19,12 @@ import (
 )
 
 const EventProfile = "wbft@events-v1"
-const EventNormalizer = "wbft-event-normalization/12"
+const EventNormalizer = "wbft-event-normalization/13"
 
 // HealthMetadataPreserved recognizes versions that retained the health fields
 // needed by the missing-data view; version 6 additionally preserves null floors.
 func HealthMetadataPreserved(version string) bool {
-	return version == "wbft-event-normalization/5" || version == "wbft-event-normalization/6" || version == "wbft-event-normalization/7" || version == "wbft-event-normalization/8" || version == "wbft-event-normalization/9" || version == "wbft-event-normalization/10" || version == "wbft-event-normalization/11" || version == EventNormalizer
+	return version == "wbft-event-normalization/5" || version == "wbft-event-normalization/6" || version == "wbft-event-normalization/7" || version == "wbft-event-normalization/8" || version == "wbft-event-normalization/9" || version == "wbft-event-normalization/10" || version == "wbft-event-normalization/11" || version == "wbft-event-normalization/12" || version == EventNormalizer
 }
 
 const ManifestFormat = "wbft-analyzer-run/1"
@@ -150,6 +150,7 @@ func readSmall(path string) ([]byte, error) {
 }
 
 func Prepare(ctx context.Context, m Manifest) (Plan, error) {
+	m.Inputs = append([]File(nil), m.Inputs...)
 	p := Plan{Manifest: m}
 	if m.Format != ManifestFormat || !Identifier(m.Name) || !Identifier(m.Run) || len(m.Inputs) == 0 || len(m.Inputs) > 100 || decimal(m.Network.ChainID) == "" || !hashPattern.MatchString(m.Network.GenesisHash) {
 		return p, errors.New("invalid run identity or inputs")
@@ -171,10 +172,15 @@ func Prepare(ctx context.Context, m Manifest) (Plan, error) {
 		p.Manifest.ToWall = p.To.UTC().Format(time.RFC3339Nano)
 	}
 	ids := map[string]bool{}
-	for _, f := range m.Inputs {
+	for i := range m.Inputs {
 		if err := ctx.Err(); err != nil {
 			return p, err
 		}
+		// Event records carry lowercase addresses (pinned schema).
+		if m.Inputs[i].Kind == "events" && addressPattern.MatchString(m.Inputs[i].Node) {
+			m.Inputs[i].Node = strings.ToLower(m.Inputs[i].Node)
+		}
+		f := m.Inputs[i]
 		if !Identifier(f.ID) || !Identifier(f.Node) || ids[f.ID] {
 			return p, errors.New("invalid or duplicate input ID")
 		}
