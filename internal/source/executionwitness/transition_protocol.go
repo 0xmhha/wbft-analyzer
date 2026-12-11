@@ -1,6 +1,8 @@
 package executionwitness
 
-const TransitionProtocol = "wbft-governance-transitions/1"
+// Version 2 adds the proposal expiry, the block time and the proposal
+// outcome established by receipt logs.
+const TransitionProtocol = "wbft-governance-transitions/2"
 const registryLayout = "wbft-validator-registry/1"
 
 type ContractStorage struct {
@@ -44,6 +46,7 @@ type ProposalState struct {
 	Approved          uint32 `json:"approved"`
 	Rejected          uint32 `json:"rejected"`
 	ExecutionCount    string `json:"execution_count"`
+	ProposalExpiry    string `json:"proposal_expiry"`
 }
 
 type StorageWrite struct {
@@ -88,6 +91,9 @@ type TransactionTransition struct {
 	ProposalAfter  *ProposalState    `json:"proposal_after"`
 	Effects        []RegistryEffect  `json:"effects"`
 	CauseStatus    string            `json:"cause_status"`
+	// ProposalOutcome is derived from the called contract's receipt logs;
+	// the recorded proposal status is never rewritten.
+	ProposalOutcome string `json:"proposal_outcome"`
 }
 
 type BlockTransition struct {
@@ -98,6 +104,7 @@ type BlockTransition struct {
 	AfterTransactions  []ContractStorage `json:"after_transactions"`
 	Finalized          []ContractStorage `json:"finalized"`
 	EpochRegistry      *RegistryRead     `json:"epoch_registry"`
+	Time               string            `json:"time"`
 }
 
 type TransitionReport struct {

@@ -54,7 +54,7 @@ func governanceTransitionEvidence(ctx context.Context, tx pgx.Tx, network, datas
 			return result, err
 		}
 		entry := GovernanceTransitionEvidence{Binding: "source_unavailable", Status: "unverified", CauseStatus: "unestablished", Reason: "source_unbound"}
-		if json.Unmarshal(raw, &entry.Witness) != nil || json.Unmarshal(block, &entry.Block) != nil || json.Unmarshal(replay, &entry.Replay) != nil || entry.Witness.DatasetID != dataset || entry.Witness.Snapshot != snapshot || entry.Witness.ExecutionSnapshot != execution || entry.Replay.DatasetID != dataset || entry.Replay.Snapshot != execution || entry.Replay.HeaderSourceID != original || entry.Block.Index != index || entry.Witness.Source.Report.Protocol != executionwitness.TransitionProtocol || !reflect.DeepEqual(entry.Witness.Source.Report.Execution, entry.Replay.Source.Report) || entry.Witness.Source.Verifier != entry.Replay.Source.Verifier {
+		if json.Unmarshal(raw, &entry.Witness) != nil || json.Unmarshal(block, &entry.Block) != nil || json.Unmarshal(replay, &entry.Replay) != nil || entry.Witness.DatasetID != dataset || entry.Witness.Snapshot != snapshot || entry.Witness.ExecutionSnapshot != execution || entry.Replay.DatasetID != dataset || entry.Replay.Snapshot != execution || entry.Replay.HeaderSourceID != original || entry.Block.Index != index || !executionwitness.SupportedTransitionProtocol(entry.Witness.Source.Report.Protocol) || !reflect.DeepEqual(entry.Witness.Source.Report.Execution, entry.Replay.Source.Report) || entry.Witness.Source.Verifier != entry.Replay.Source.Verifier {
 			rows.Close()
 			return result, ErrGovernanceTransitionBinding
 		}

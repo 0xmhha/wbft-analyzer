@@ -1631,6 +1631,7 @@ export interface components {
             finalized: components["schemas"]["ExecutionwitnessContractStorage"][];
             genesis: boolean;
             index: string;
+            time: string;
         };
         ExecutionwitnessContractStorage: {
             address: string;
@@ -1700,6 +1701,7 @@ export interface components {
             execution_count: string;
             id: string;
             member_version: string;
+            proposal_expiry: string;
             proposer: string;
             rejected: number;
             required_approvals: number;
@@ -1789,6 +1791,7 @@ export interface components {
             method: string;
             proposal_after: components["schemas"]["ExecutionwitnessProposalState"] | null;
             proposal_before: components["schemas"]["ExecutionwitnessProposalState"] | null;
+            proposal_outcome: string;
             reason: string;
             registry_after: components["schemas"]["ExecutionwitnessRegistryRead"];
             registry_before: components["schemas"]["ExecutionwitnessRegistryRead"];

@@ -413,6 +413,28 @@ func storageSubsetMatches(subset, all map[string]ContractStorage) bool {
 	return true
 }
 
+// SupportedTransitionProtocol accepts stored reports of the previous version,
+// which have no proposal expiry, block time or proposal outcome. New reports
+// are admitted only at TransitionProtocol.
+func SupportedTransitionProtocol(protocol string) bool {
+	return protocol == TransitionProtocol || protocol == "wbft-governance-transitions/1"
+}
+
+// proposalOutcomes lists the outcomes the classifier can name. The recorded proposal status is never rewritten;
+// an outcome only names which transition the receipt logs establish.
+var proposalOutcomes = []string{"", "reverted", "cancelled", "cancelled_after_expiry", "executed", "execution_failed_terminal", "execution_failed_retryable", "failed_retry_limit", "expired", "rejected", "unchanged", "voting", "approved", "unclassified"}
+
+// validProposalOutcome checks the version 2 fields: both proposal reads carry
+// the expiry, and the outcome is the one the receipt logs establish.
+func validProposalOutcome(point TransactionTransition, execution Transaction, block BlockTransition) bool {
+	for _, p := range []*ProposalState{point.ProposalBefore, point.ProposalAfter} {
+		if p != nil && !uint256(p.ProposalExpiry) {
+			return false
+		}
+	}
+	return member(strings.Join(proposalOutcomes[1:], " "), point.ProposalOutcome) == (point.ProposalBefore != nil) && point.ProposalOutcome == proposalOutcome(point.Method, point.ProposalBefore, point.ProposalAfter, execution, block.Time)
+}
+
 func validateTransitions(report TransitionReport, source snapshot, origin Origin) error {
 	if report.Protocol != TransitionProtocol || validate(report.Execution, source, origin) != nil || report.Blocks == nil || report.Transactions == nil || len(report.Blocks) != len(source.source.Blocks) || len(report.Transactions) != len(report.Execution.Transactions) {
 		return ErrSource
@@ -420,7 +442,7 @@ func validateTransitions(report TransitionReport, source snapshot, origin Origin
 	blocks := make(map[string]BlockTransition)
 	last := make(map[string]map[string]ContractStorage)
 	for i, block := range report.Blocks {
-		if block.Index != source.source.Blocks[i].Index || block.Genesis != (i == 0) || !source.extraValid[block.Index] {
+		if block.Index != source.source.Blocks[i].Index || block.Genesis != (i == 0) || !source.extraValid[block.Index] || block.Time == "" || block.Time != source.times[block.Index] {
 			return ErrSource
 		}
 		before, ok := storageAccountMap(block.BeforeSystem)
@@ -464,7 +486,7 @@ func validateTransitions(report TransitionReport, source snapshot, origin Origin
 	writes := 0
 	for i, point := range report.Transactions {
 		block, ok := blocks[point.Index]
-		if !ok || block.Genesis || !validTransitionPoint(point, report.Execution.Transactions[i], block) {
+		if !ok || block.Genesis || !validTransitionPoint(point, report.Execution.Transactions[i], block) || !validProposalOutcome(point, report.Execution.Transactions[i], block) {
 			return ErrSource
 		}
 		before, _ := storageAccountMap(point.AccountsBefore)

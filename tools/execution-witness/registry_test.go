@@ -118,6 +118,7 @@ func TestProposalReadPackedStateAndDigest(t *testing.T) {
 	st.SetState(address, offsetSlot(base, 5), packed)
 	st.SetState(address, offsetSlot(base, 6), stateSlot(3))
 	st.SetState(address, mapSlot(common.BigToHash(id), 10), stateSlot(1))
+	st.SetState(address, stateSlot(0), stateSlot(30))
 	data := append(common.LeftPadBytes(proposer[:], 32), stateSlot(2).Bytes()...)
 	head := offsetSlot(base, 7)
 	first := crypto.Keccak256Hash(head[:])
@@ -125,7 +126,7 @@ func TestProposalReadPackedStateAndDigest(t *testing.T) {
 	st.SetState(address, first, common.BytesToHash(data[:32]))
 	st.SetState(address, offsetSlot(first, 1), common.BytesToHash(data[32:]))
 	got, err := readProposal(context.Background(), st, address, validatorProfile.code, id)
-	if err != nil || got.Status != "3" || got.ID != "7" || got.Proposer != strings.ToLower(proposer.Hex()) || got.RequiredApprovals != 3 || got.Approved != 2 || got.Rejected != 1 || got.ExecutionCount != "1" || got.CallData != digest(data) {
+	if err != nil || got.Status != "3" || got.ID != "7" || got.Proposer != strings.ToLower(proposer.Hex()) || got.RequiredApprovals != 3 || got.Approved != 2 || got.Rejected != 1 || got.ExecutionCount != "1" || got.ProposalExpiry != "30" || got.CallData != digest(data) {
 		t.Fatal("packed proposal or calldata digest differs", got, err)
 	}
 	st.SetState(address, offsetSlot(base, 6), stateSlot(8))

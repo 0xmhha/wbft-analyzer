@@ -41,6 +41,11 @@ export function governanceOutcome(op:Pick<GovernanceOperation,"result"|"effectiv
 export function governanceProposalStatus(status:number):string{
  return ["none","voting","approved","executed","cancelled","expired","failed","rejected"][status]??`unknown (${status})`;
 }
+/** Label of a proposal outcome derived from receipt logs; statuses stay as recorded. */
+export function governanceProposalOutcome(outcome:string):string{
+ const labels:{[k:string]:string}={reverted:"reverted, no proposal change",cancelled:"cancelled",cancelled_after_expiry:"cancelled after expiry",executed:"executed",execution_failed_terminal:"execution failed, terminal",execution_failed_retryable:"execution failed, retryable",failed_retry_limit:"failed at the retry limit",expired:"expired",rejected:"rejected",unchanged:"unchanged",voting:"voting",approved:"approved",unclassified:"unclassified"};
+ return labels[outcome]??`unknown (${outcome})`;
+}
 export function governancePointer(value:unknown,pointer:string):unknown{
  if(pointer==="")return value;
  if(!pointer.startsWith("/"))return undefined;

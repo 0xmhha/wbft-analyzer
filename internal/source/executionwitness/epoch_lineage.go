@@ -32,7 +32,7 @@ func EpochRegistryMatches(info *types.EpochInfo, read RegistryRead) bool {
 func TrackEpochEffect(report TransitionReport, point, effect int, epochIndex string, epoch *types.EpochInfo) EpochEffectLineage {
 	result := EpochEffectLineage{Status: "unverified", Reason: "invalid_scope", EpochIndex: epochIndex}
 	epochNumber, err := strconv.ParseUint(epochIndex, 10, 64)
-	if err != nil || strconv.FormatUint(epochNumber, 10) != epochIndex || epochNumber == 0 || len(report.Blocks) == 0 || len(report.Blocks) > MaxBlocks || len(report.Blocks) != len(report.Execution.Source.Blocks) || len(report.Transactions) != len(report.Execution.Transactions) || len(report.Transactions) > MaxTransactions || report.Protocol != TransitionProtocol || report.Execution.Protocol != Protocol || point < 0 || point >= len(report.Transactions) || epochNumber >= uint64(len(report.Blocks)) {
+	if err != nil || strconv.FormatUint(epochNumber, 10) != epochIndex || epochNumber == 0 || len(report.Blocks) == 0 || len(report.Blocks) > MaxBlocks || len(report.Blocks) != len(report.Execution.Source.Blocks) || len(report.Transactions) != len(report.Execution.Transactions) || len(report.Transactions) > MaxTransactions || !SupportedTransitionProtocol(report.Protocol) || report.Execution.Protocol != Protocol || point < 0 || point >= len(report.Transactions) || epochNumber >= uint64(len(report.Blocks)) {
 		return result
 	}
 	origin := report.Transactions[point]
@@ -55,7 +55,7 @@ func TrackEpochEffect(report TransitionReport, point, effect int, epochIndex str
 			return result
 		}
 		writes += len(transaction.Writes)
-		if writes > 100000 || !validTransitionPoint(transaction, report.Execution.Transactions[i], report.Blocks[index]) {
+		if writes > 100000 || !validTransitionPoint(transaction, report.Execution.Transactions[i], report.Blocks[index]) || report.Protocol == TransitionProtocol && !validProposalOutcome(transaction, report.Execution.Transactions[i], report.Blocks[index]) {
 			return result
 		}
 		byBlock[index] = append(byBlock[index], i)
