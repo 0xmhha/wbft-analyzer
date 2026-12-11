@@ -6,7 +6,7 @@ package messages
 import "github.com/0xmhha/wbft-analyzer/internal/source/logs"
 
 const Format = "wbft-analyzer-messages/1"
-const Normalizer = "wbft-message-normalization/18"
+const Normalizer = "wbft-message-normalization/19"
 const SigningNormalizer = "wbft-message-signing-context/1"
 
 type Clock struct {

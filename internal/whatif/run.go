@@ -38,13 +38,17 @@ type Summary struct {
 	FutureTail        bool            `json:"future_tail_generated"`
 }
 
+// maxArmedTimers is the number of core timer kinds: round, retry, future,
+// round proposal and validator start.
+const maxArmedTimers = 5
+
 func ValidateScopes(scopes []Scope, total uint64) error {
 	if len(scopes) == 0 || len(scopes) > 100000 {
 		return ErrEvidence
 	}
 	seen := map[string]bool{}
 	for _, scope := range scopes {
-		if !sourceValid(&Source{Writer: scope.Writer, Engine: scope.Engine, Step: "1", Ordinal: "1"}) || !decimal(scope.Execution, false, 64) || !decimal(scope.Mono, true, 63) || scope.Internal < 0 || scope.Internal > 100000 || scope.Queued < 0 || scope.Queued > 100000 || scope.Armed < 0 || scope.Armed > 3 {
+		if !sourceValid(&Source{Writer: scope.Writer, Engine: scope.Engine, Step: "1", Ordinal: "1"}) || !decimal(scope.Execution, false, 64) || !decimal(scope.Mono, true, 63) || scope.Internal < 0 || scope.Internal > 100000 || scope.Queued < 0 || scope.Queued > 100000 || scope.Armed < 0 || scope.Armed > maxArmedTimers {
 			return ErrEvidence
 		}
 		execution, err := strconv.ParseUint(scope.Execution, 10, 64)

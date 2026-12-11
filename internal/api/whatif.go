@@ -95,13 +95,15 @@ func (s *Server) whatifSteps(w http.ResponseWriter, r *http.Request) {
 		}
 		limit = n
 	}
-	rows, err := s.Store.WhatifResults(r.Context(), run.ID, after, limit)
+	// One step beyond the page tells whether a next page exists.
+	rows, err := s.Store.WhatifResults(r.Context(), run.ID, after, limit+1)
 	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
 	var next *int64
-	if len(rows) == limit {
+	if len(rows) > limit {
+		rows = rows[:limit]
 		n, err := strconv.ParseInt(rows[len(rows)-1].Execution, 10, 64)
 		if err != nil {
 			s.fail(w, r, err)

@@ -39,3 +39,35 @@ func TestEntryEvidencePreservesMeasuredZeroAndLegacyUnknown(t *testing.T) {
 		t.Fatal(steps, e)
 	}
 }
+
+// Engine-issued steps (start, stop, head) keep their recorded origin.
+func TestStepKeepsEngineOrigin(t *testing.T) {
+	dir := t.TempDir()
+	a := types.Address{}
+	a[19] = 1
+	w, e := journal.Open(journal.Options{Dir: dir, Synchronous: true}, journal.Identity{Self: a, Run: "synthetic-engine", ChainID: big.NewInt(7)})
+	if e != nil {
+		t.Fatal(e)
+	}
+	for i, via := range []string{"engine", "peer", "unknown"} {
+		w.Put(journal.Record{Body: &journal.StepRec{Step: uint64(i + 1), Via: via, WallNs: 1577836800001000000}})
+	}
+	if e = w.Close(); e != nil {
+		t.Fatal(e)
+	}
+	in := Input{ID: "journal", Kind: "journal", Node: self, Path: dir}
+	sum, e := Fingerprint(context.Background(), in)
+	if e != nil {
+		t.Fatal(e)
+	}
+	var via []string
+	_, e = Read(context.Background(), Prepared{Input: in, Summary: sum}, "7", genesis, func(r Record) error {
+		if r.Type == "step" {
+			via = append(via, r.Via)
+		}
+		return nil
+	})
+	if e != nil || len(via) != 3 || via[0] != "engine" || via[1] != "peer" || via[2] != "" {
+		t.Fatal(via, e)
+	}
+}

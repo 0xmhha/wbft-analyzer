@@ -49,3 +49,15 @@ func TestGeneratedEvidenceKeepsIndependentExecutionAndNullableSource(t *testing.
 		t.Fatal("stopped state acquired a fabricated view")
 	}
 }
+
+// Every timer kind of the core can be armed at once.
+func TestScopeAcceptsEveryArmedTimerKind(t *testing.T) {
+	scope := Scope{Writer: "synthetic", Engine: "1", Execution: "1", Mono: "0", Armed: 5}
+	if err := ValidateScopes([]Scope{scope}, 1); err != nil {
+		t.Fatal(err)
+	}
+	scope.Armed = 6
+	if ValidateScopes([]Scope{scope}, 1) == nil {
+		t.Fatal("more armed timers than timer kinds accepted")
+	}
+}
