@@ -1,6 +1,6 @@
 import { DeferredEvidence } from "./DeferredEvidence";
 import { TimerEvidence } from "./TimerEvidence";
-import { useState, useEffect, useRef } from "react";
+import { useCallback, useState, useEffect, useRef } from "react";
 import { get, type Schemas } from "../api/client";
 import { Pending, useLoad } from "../ui";
 import { ReplayEventEvidence } from "./ReplayEventEvidence";
@@ -17,8 +17,9 @@ export function Reexec({net,onAuth}:{net:number;onAuth:()=>void}) {
 }
 function Dataset({net,dataset,name,refresh,onAuth}:{net:number;dataset:number;name:string;refresh:number;onAuth:()=>void}) {
  const [selected,setSelected]=useState(0),[jobRefresh,setJobRefresh]=useState(0);
+ const finishedRuns=useCallback(()=>setJobRefresh(n=>n+1),[]);
  const load=useLoad(()=>get("/v1/networks/{net}/datasets/{dataset}/reexec",{path:{net,dataset}}),[net,dataset,refresh,jobRefresh]);
- return <article><h2>{name}</h2><ReexecJobs net={net} dataset={dataset} refresh={refresh} onAuth={onAuth} onResult={id=>{setSelected(id);setJobRefresh(n=>n+1)}}/><Pending load={load} onAuth={onAuth}/>{load.state==="done"&&(load.data.runs.length?<><label>Replay run <select value={selected} onChange={e=>setSelected(Number(e.target.value))}><option value={0}>Select a run</option>{load.data.runs.map(r=><option key={r.id} value={r.id}>{r.id}: {r.input_id} · {r.from_height}–{r.to_height} · {r.status}</option>)}</select></label>{load.data.runs.filter(r=>r.id===selected).map(r=><RunDetails key={r.id} net={net} dataset={dataset} run={r} refresh={refresh+jobRefresh} onAuth={onAuth}/>)}</>:<p>No stored core replay.</p>)}</article>;
+ return <article><h2>{name}</h2><ReexecJobs net={net} dataset={dataset} refresh={refresh} onAuth={onAuth} onFinished={finishedRuns} onResult={id=>{setSelected(id);setJobRefresh(n=>n+1)}}/><Pending load={load} onAuth={onAuth}/>{load.state==="done"&&(load.data.runs.length?<><label>Replay run <select value={selected} onChange={e=>setSelected(Number(e.target.value))}><option value={0}>Select a run</option>{load.data.runs.map(r=><option key={r.id} value={r.id}>{r.id}: {r.input_id} · {r.from_height}–{r.to_height} · {r.status}</option>)}</select></label>{load.data.runs.filter(r=>r.id===selected).map(r=><RunDetails key={r.id} net={net} dataset={dataset} run={r} refresh={refresh+jobRefresh} onAuth={onAuth}/>)}</>:<p>No stored core replay.</p>)}</article>;
 }
 export function ReexecSummary({run,onSource}:{run:Run;onSource?:(step:Step)=>void}) {
  const s=run.summary;
