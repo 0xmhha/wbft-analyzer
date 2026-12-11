@@ -182,7 +182,9 @@ func Inspect(ctx context.Context, p messages.Prepared, chain, chainID, genesis s
 		if seg, ok := rec.Body.(*journal.SegmentRec); ok {
 			deferredProfile = seg.Core.NextHeight != nil && seg.Core.NextHeight.Validate() == nil
 			flags := consensus.ImprovementSet(seg.Core.Improvements)
-			priorProfile = flags.Has(consensus.BindPriorHead) || flags.Has(consensus.DeferValidatorStart)
+			// A declared round-change domain (chain rule) also makes the core
+			// read recorded validator-set authorities, as the step driver does.
+			priorProfile = len(seg.Core.DomainBytes) > 0 || flags.Has(consensus.BindPriorHead) || flags.Has(consensus.DeferValidatorStart)
 		}
 		if seg, ok := rec.Body.(*journal.SegmentRec); ok && seg.Run != run {
 			run = seg.Run

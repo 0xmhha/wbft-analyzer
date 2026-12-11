@@ -232,6 +232,10 @@ func simulationInput(t *testing.T) (messages.Prepared, string, string) {
 
 func simulationInputWithOptions(t *testing.T, nodes []sim.NodeSpec) (messages.Prepared, string, string) {
 	t.Helper()
+	return simulationInputWithParams(t, nodes, sim.Params{})
+}
+func simulationInputWithParams(t *testing.T, nodes []sim.NodeSpec, params sim.Params) (messages.Prepared, string, string) {
+	t.Helper()
 	keys := make([]sim.Validator, 4)
 	for i := range keys {
 		var err error
@@ -249,7 +253,7 @@ func simulationInputWithOptions(t *testing.T, nodes []sim.NodeSpec) (messages.Pr
 		}
 	}
 	dir := t.TempDir()
-	result, err := sim.Run(context.Background(), sim.Scenario{Name: "synthetic-closed-replay", Seed: 3, Validators: keys, Nodes: nodes, Links: links, Until: sim.Stop{Height: 4, Duration: time.Minute}}, sim.Output{JournalDir: dir})
+	result, err := sim.Run(context.Background(), sim.Scenario{Name: "synthetic-closed-replay", Seed: 3, Validators: keys, Nodes: nodes, Links: links, Params: params, Until: sim.Stop{Height: 4, Duration: time.Minute}}, sim.Output{JournalDir: dir})
 	if err != nil || len(result.Violations) != 0 {
 		t.Fatal(result, err)
 	}

@@ -273,9 +273,7 @@ func Run(ctx context.Context, s *store.Store, o Options) (Result, error) {
 			summary.Horizon = done.Horizon
 			summary.Scopes = done.Scopes
 		case "error":
-			switch header.Code {
-			case "signing_unavailable", "env_exhausted", "reservation_unavailable", "timing_unavailable", "answer_limit", "input_gap", "timer_policy", "replay_error":
-			default:
+			if !helperFailure(header.Code) {
 				err = whatif.ErrEvidence
 			}
 			if err != nil {
@@ -343,4 +341,14 @@ func Run(ctx context.Context, s *store.Store, o Options) (Result, error) {
 		return result, ErrRun
 	}
 	return result, nil
+}
+
+// helperFailure reports whether code is a classified failure of the replay
+// helper; any other code is invalid evidence.
+func helperFailure(code string) bool {
+	switch code {
+	case "unsupported_profile", "signing_unavailable", "env_exhausted", "reservation_unavailable", "timing_unavailable", "answer_limit", "input_gap", "timer_policy", "replay_error":
+		return true
+	}
+	return false
 }

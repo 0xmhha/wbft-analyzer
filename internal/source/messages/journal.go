@@ -251,7 +251,7 @@ func readJournalRaw(ctx context.Context, p Prepared, chain, genesis string, emit
 			r.HeadNumber = b.HeadNumber.String()
 			r.HeadHash = hash(b.HeadHash)
 			r.OutDigest = hash(b.OutDigest)
-			r.Via = choice(b.Via, "internal", "app", "timer", "peer", "wal")
+			r.Via = choice(b.Via, "engine", "internal", "app", "timer", "peer", "wal")
 		case *journal.ReceiveFailureCacheRec, *journal.InboxFailureHitRec:
 			return s, ErrReceiveFailureSource
 		case *journal.InternalRec:

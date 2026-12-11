@@ -66,6 +66,11 @@ func TestWhatifAPIScopeExactCoordinatesAndExecutionPages(t *testing.T) {
 	if c.do("GET", path+"?after=1", nil, &page) != 200 || len(page.Steps) != 1 || page.Steps[0].Source != nil || !page.Steps[0].Generated {
 		t.Fatal(page)
 	}
+	// A page that ends exactly at the last step has no next page.
+	page = WhatifPage{}
+	if c.do("GET", path+"?limit=2", nil, &page) != 200 || len(page.Steps) != 2 || page.Next != nil {
+		t.Fatal("empty next page offered", page)
+	}
 	for _, suffix := range []string{"?after=-1", "?limit=1001", "?after=1&after=2", "?source=3"} {
 		if c.do("GET", path+suffix, nil, nil) != 400 {
 			t.Fatal(suffix)

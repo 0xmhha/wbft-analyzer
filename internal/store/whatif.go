@@ -194,7 +194,8 @@ func (s *Store) WhatifRuns(ctx context.Context, dataset int64) ([]WhatifRun, err
 	return collect(rows, scanWhatif)
 }
 func (s *Store) WhatifResults(ctx context.Context, id, after int64, limit int) ([]whatif.Step, error) {
-	if after < 0 || limit < 1 || limit > 1000 {
+	// A caller may read one step beyond its 1000-step page.
+	if after < 0 || limit < 1 || limit > 1001 {
 		return nil, whatif.ErrEvidence
 	}
 	rows, err := s.pool.Query(ctx, `SELECT record FROM whatif_results WHERE run_id=$1 AND execution_step>$2 ORDER BY execution_step LIMIT $3`, id, after, limit)
