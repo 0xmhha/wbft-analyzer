@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/0xmhha/wbft/conformance/sim"
+	"github.com/0xmhha/wbft/consensus/runner"
 	"github.com/0xmhha/wbft/types"
 )
 
@@ -39,10 +40,15 @@ func ExecutionHash(sc sim.Scenario) (string, error) {
 		ClockSkew               int64
 		TakeoverGuard           bool
 		WALSegmentBytes         int64
+		// Unset options are omitted, keeping earlier identities.
+		NextHeight       *runner.NextHeightLimits `json:",omitempty"`
+		BuildQueuePolicy string                   `json:",omitempty"`
+		BuildDoneResult  string                   `json:",omitempty"`
+		Sealing          *sim.SealingProfile      `json:",omitempty"`
 	}
 	nodes := []node{}
 	for _, n := range sc.Nodes {
-		x := node{Timing: n.Timing, Processing: n.Processing, StartAfter: int64(n.StartAfter), Improvements: uint64(n.Options.Improvements), BacklogLimit: n.Options.BacklogLimit, Profile: n.Profile, ReplayWAL: n.ReplayWAL, ClockSkew: int64(n.ClockSkew), TakeoverGuard: n.TakeoverGuard, WALSegmentBytes: n.WALSegmentBytes, BuildDelay: []int64{}, ImportDelay: []int64{}}
+		x := node{Timing: n.Timing, Processing: n.Processing, StartAfter: int64(n.StartAfter), Improvements: uint64(n.Options.Improvements), BacklogLimit: n.Options.BacklogLimit, Profile: n.Profile, ReplayWAL: n.ReplayWAL, ClockSkew: int64(n.ClockSkew), TakeoverGuard: n.TakeoverGuard, WALSegmentBytes: n.WALSegmentBytes, NextHeight: n.NextHeight, BuildQueuePolicy: n.BuildQueuePolicy, BuildDoneResult: n.BuildDoneResult, Sealing: n.Sealing, BuildDelay: []int64{}, ImportDelay: []int64{}}
 		for _, d := range n.BuildDelay {
 			x.BuildDelay = append(x.BuildDelay, int64(d))
 		}
