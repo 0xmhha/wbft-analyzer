@@ -43,80 +43,149 @@ type ValidatorState struct {
 	WithoutKeys []string       `json:"without_keys"`
 }
 
+// The reviewed layout uses an enumerable address set at slot 0x33 (array and
+// one-based positions at 0x34) and a bytes mapping at slot 0x37.
+var (
+	validatorArray     = common.HexToHash("0x33")
+	validatorPositions = common.HexToHash("0x34")
+	validatorKeys      = common.HexToHash("0x37")
+	// Solidity long bytes encode length*2+1 in the head. The supported
+	// contract admits exactly 48-byte public keys.
+	validatorLongKey = common.HexToHash("0x61")
+)
+
 func DecodeValidatorState(account VerifiedAccount) (ValidatorState, error) {
 	if account.codeHash != validatorRuntime {
 		return ValidatorState{}, ErrLayout
 	}
-	used := map[common.Hash]bool{}
-	word := func(slot common.Hash) (common.Hash, bool) {
-		value, ok := account.Value(slot)
-		if ok {
-			used[slot] = true
-		}
-		return value, ok
+	w := layoutWalk{account: account, strict: true, read: map[common.Hash]bool{}}
+	candidates, withoutKeys, err := w.walk()
+	if err != nil {
+		return ValidatorState{}, err
 	}
-	// The reviewed layout uses an enumerable address set at slot 0x33
-	// (array and one-based positions) and a bytes mapping at slot 0x37.
-	array := common.HexToHash("0x33")
-	positions := common.HexToHash("0x34")
-	keys := common.HexToHash("0x37")
-	length, ok := word(array)
-	if !ok || !length.Big().IsUint64() || length.Big().Uint64() > MaxCandidates {
+	// Every proven slot must be one that the layout reads.
+	if len(w.read) != account.Slots() {
 		return ValidatorState{}, ErrValidatorState
 	}
+	return ValidatorState{Layout: ValidatorLayout, Contract: strings.ToLower(account.address.Hex()), CodeHash: account.codeHash.Hex(), StateRoot: account.stateRoot.Hex(), StorageRoot: account.storageRoot.Hex(), Slots: account.Slots(), Candidates: candidates, WithoutKeys: withoutKeys}, nil
+}
+
+// ProofKeys returns the storage keys that DecodeValidatorState reads from the
+// proven values of account, in reading order. complete reports that every one
+// of them is proven. Otherwise the keys below an unproven value are not known
+// yet; a request for the returned keys proves at least one more level, so the
+// exact key set follows from repeated requests. A proven slot outside the
+// returned keys is not part of the read set, and DecodeValidatorState refuses
+// it. ProofKeys does not check the contract runtime; DecodeValidatorState
+// does. Values that DecodeValidatorState refuses return its error.
+func ProofKeys(account VerifiedAccount) (keys []common.Hash, complete bool, err error) {
+	w := layoutWalk{account: account, read: map[common.Hash]bool{}}
+	if _, _, err = w.walk(); err != nil {
+		return nil, false, err
+	}
+	return w.keys, !w.missing, nil
+}
+
+// layoutWalk reads the reviewed layout from proven values. A strict walk
+// refuses an unproven slot. Otherwise it records the slot as read, skips the
+// values that depend on it and continues with the others.
+type layoutWalk struct {
+	account VerifiedAccount
+	strict  bool
+	keys    []common.Hash
+	read    map[common.Hash]bool
+	missing bool
+}
+
+func (w *layoutWalk) word(slot common.Hash) (common.Hash, bool, error) {
+	if !w.read[slot] {
+		w.read[slot] = true
+		w.keys = append(w.keys, slot)
+	}
+	value, ok := w.account.Value(slot)
+	if !ok {
+		if w.strict {
+			return common.Hash{}, false, ErrValidatorState
+		}
+		w.missing = true
+	}
+	return value, ok, nil
+}
+
+func (w *layoutWalk) walk() ([]CandidateKey, []string, error) {
+	candidates, withoutKeys := []CandidateKey{}, []string{}
+	length, ok, err := w.word(validatorArray)
+	if err != nil || !ok {
+		return candidates, withoutKeys, err
+	}
+	if !length.Big().IsUint64() || length.Big().Uint64() > MaxCandidates {
+		return nil, nil, ErrValidatorState
+	}
 	count := length.Big().Uint64()
-	out := ValidatorState{Layout: ValidatorLayout, Contract: strings.ToLower(account.address.Hex()), CodeHash: account.codeHash.Hex(), StateRoot: account.stateRoot.Hex(), StorageRoot: account.storageRoot.Hex(), Slots: account.Slots(), Candidates: []CandidateKey{}, WithoutKeys: []string{}}
 	seen := map[common.Address]bool{}
-	data := crypto.Keccak256Hash(array[:])
+	data := crypto.Keccak256Hash(validatorArray[:])
 	for i := uint64(0); i < count; i++ {
-		entry, ok := word(addSlot(data, i))
-		if !ok || entry.Big().BitLen() > 160 {
-			return ValidatorState{}, ErrValidatorState
+		entry, ok, err := w.word(addSlot(data, i))
+		if err != nil {
+			return nil, nil, err
+		}
+		if !ok {
+			continue
+		}
+		if entry.Big().BitLen() > 160 {
+			return nil, nil, ErrValidatorState
 		}
 		address := common.BytesToAddress(entry[12:])
 		if address == (common.Address{}) || seen[address] {
-			return ValidatorState{}, ErrValidatorState
+			return nil, nil, ErrValidatorState
 		}
 		seen[address] = true
-		position, ok := word(mappingSlot(positions, address))
-		if !ok || position != common.BigToHash(new(big.Int).SetUint64(i+1)) {
-			return ValidatorState{}, ErrValidatorState
+		position, ok, err := w.word(mappingSlot(validatorPositions, address))
+		if err != nil {
+			return nil, nil, err
 		}
-		head := mappingSlot(keys, address)
-		encoded, ok := word(head)
+		if ok && position != common.BigToHash(new(big.Int).SetUint64(i+1)) {
+			return nil, nil, ErrValidatorState
+		}
+		head := mappingSlot(validatorKeys, address)
+		encoded, ok, err := w.word(head)
+		if err != nil {
+			return nil, nil, err
+		}
 		if !ok {
-			return ValidatorState{}, ErrValidatorState
+			continue
 		}
 		key := []byte{}
 		if encoded != (common.Hash{}) {
-			// Solidity long bytes encode length*2+1 in the head. The
-			// supported contract admits exactly 48-byte public keys.
-			if encoded != common.HexToHash("0x61") {
-				return ValidatorState{}, ErrValidatorState
+			if encoded != validatorLongKey {
+				return nil, nil, ErrValidatorState
 			}
 			start := crypto.Keccak256Hash(head[:])
-			first, ok1 := word(start)
-			second, ok2 := word(addSlot(start, 1))
+			first, ok1, err := w.word(start)
+			if err != nil {
+				return nil, nil, err
+			}
+			second, ok2, err := w.word(addSlot(start, 1))
+			if err != nil {
+				return nil, nil, err
+			}
 			if !ok1 || !ok2 {
-				return ValidatorState{}, ErrValidatorState
+				continue
 			}
 			key = append(key, first[:]...)
 			key = append(key, second[:16]...)
 			if _, err := bls.DecodePublicKey(key); err != nil {
-				return ValidatorState{}, ErrValidatorState
+				return nil, nil, ErrValidatorState
 			}
 		}
 		label := strings.ToLower(address.Hex())
 		sum := sha256.Sum256(key)
-		out.Candidates = append(out.Candidates, CandidateKey{Address: label, KeyBytes: len(key), KeySHA256: hex.EncodeToString(sum[:])})
+		candidates = append(candidates, CandidateKey{Address: label, KeyBytes: len(key), KeySHA256: hex.EncodeToString(sum[:])})
 		if len(key) == 0 {
-			out.WithoutKeys = append(out.WithoutKeys, label)
+			withoutKeys = append(withoutKeys, label)
 		}
 	}
-	if len(used) != account.Slots() {
-		return ValidatorState{}, ErrValidatorState
-	}
-	return out, nil
+	return candidates, withoutKeys, nil
 }
 
 func mappingSlot(base common.Hash, address common.Address) common.Hash {

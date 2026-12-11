@@ -3,6 +3,7 @@ package rpc
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -65,5 +66,41 @@ func TestCallErrorsAndProbe(t *testing.T) {
 	c.next = time.Now().Add(time.Hour)
 	if _, err := c.Batch(ctx, []Request{{Method: "x"}}); err != context.Canceled {
 		t.Fatal(err)
+	}
+}
+
+// Post sends one body unchanged and returns the response bytes unchanged,
+// with the throttle and retries of a batch.
+func TestPostKeepsRequestAndResponseBytes(t *testing.T) {
+	const request = `{"jsonrpc":"2.0","id":1,"method":"eth_getProof","params":["0x01",[],"0xa"]}`
+	const response = "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"Kept\":\"as sent\"}}\n"
+	attempts := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		attempts++
+		if attempts == 1 {
+			http.Error(w, "busy", http.StatusServiceUnavailable)
+			return
+		}
+		body := new(strings.Builder)
+		if _, err := io.Copy(body, r.Body); err != nil || body.String() != request || r.Header.Get("Content-Type") != "application/json" {
+			http.Error(w, "changed request", http.StatusBadRequest)
+			return
+		}
+		_, _ = w.Write([]byte(response))
+	}))
+	defer server.Close()
+	c, _ := New(server.URL, 5)
+	c.Interval = 0
+	got, err := c.Post(context.Background(), []byte(request))
+	if err != nil || string(got) != response || attempts != 2 {
+		t.Fatalf("response %q, error %v, attempts %d", got, err, attempts)
+	}
+	failing := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		http.Error(w, "refused", http.StatusBadRequest)
+	}))
+	defer failing.Close()
+	c, _ = New(failing.URL, 5)
+	if _, err := c.Post(context.Background(), []byte(request)); err == nil {
+		t.Fatal("HTTP failure returned a response")
 	}
 }

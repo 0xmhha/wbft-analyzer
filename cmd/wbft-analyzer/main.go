@@ -8,6 +8,7 @@
 //	wbft-analyzer ingest  reports --db DSN FILE ...
 //	wbft-analyzer ingest  run --manifest FILE [--report FILE ...]
 //	wbft-analyzer ingest  range --rpc URL --from N --to M
+//	wbft-analyzer capture state-witness --rpc URL --contract ADDR --heights H,... --root DIR --config FILE --out DIR
 //	wbft-analyzer follow  --rpc URL --from N
 //	wbft-analyzer reindex --dataset NAME
 //	wbft-analyzer export  --dataset NAME --out DIR
@@ -38,6 +39,7 @@ const usage = `wbft-analyzer loads WBFT network records and inspector reports an
 Commands:
   serve     serve the REST API and the web front end
   ingest    load a dataset: inspector reports, a chainbench run, or a range of blocks
+  capture   write a running node's original sources to files for a later ingest
   follow    load the blocks of a network as they come
   dataset   adopt retained inputs, delete a dataset, or inspect deletion
   receive-failures check original failure checks, bounded cache and inbox consumption
@@ -58,6 +60,7 @@ var commands = map[string]func(args []string, stdout, stderr io.Writer) int{
 	"serve":            runServe,
 	"dataset":          runDataset,
 	"ingest":           runIngest,
+	"capture":          runCapture,
 	"follow":           runFollow,
 	"reindex":          runReindex,
 	"reexec":           runReexec,
