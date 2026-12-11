@@ -77,7 +77,7 @@ func TestChainbenchManifestDoesNotCopyLaunchSecrets(t *testing.T) {
 }
 
 func TestHealthMetadataVersionCompatibility(t *testing.T) {
-	for _, v := range []string{"wbft-event-normalization/5", "wbft-event-normalization/6", "wbft-event-normalization/7", "wbft-event-normalization/8", "wbft-event-normalization/9", "wbft-event-normalization/10", EventNormalizer} {
+	for _, v := range []string{"wbft-event-normalization/5", "wbft-event-normalization/6", "wbft-event-normalization/7", "wbft-event-normalization/8", "wbft-event-normalization/9", "wbft-event-normalization/10", "wbft-event-normalization/11", "wbft-event-normalization/12", EventNormalizer} {
 		if !HealthMetadataPreserved(v) {
 			t.Fatal("health metadata unavailable")
 		}
@@ -86,5 +86,23 @@ func TestHealthMetadataVersionCompatibility(t *testing.T) {
 		if HealthMetadataPreserved(v) {
 			t.Fatal("unknown metadata declared complete")
 		}
+	}
+}
+
+// Event records carry lowercase addresses; an event input named by a
+// checksummed address is the same node.
+func TestEventInputNodeAddressIsCanonical(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "events.jsonl")
+	if err := os.WriteFile(path, []byte("{}\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	m := Manifest{Format: ManifestFormat, Name: "run", Run: "run", Network: Network{ChainID: "7", GenesisHash: "0x" + strings.Repeat("0", 64)}, Clock: "unknown", Inputs: []File{{ID: "events-1", Kind: "events", Node: "0x24667EECdc879d40c9396d604ef787f341fff494", Path: path}, {ID: "log-1", Node: "Node-A", Path: path}}}
+	p, err := Prepare(context.Background(), m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.Inputs[0].Summary.Node != "0x24667eecdc879d40c9396d604ef787f341fff494" || p.Manifest.Inputs[0].Node != p.Inputs[0].Summary.Node || p.Inputs[1].Summary.Node != "Node-A" {
+		t.Fatal(p.Inputs, p.Manifest.Inputs)
 	}
 }

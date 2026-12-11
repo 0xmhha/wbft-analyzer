@@ -2133,6 +2133,8 @@ export interface components {
             /** Format: int64 */
             clock_regressions: number;
             /** Format: int64 */
+            dropped?: number;
+            /** Format: int64 */
             events: number;
             first_wall: string;
             last_wall: string;

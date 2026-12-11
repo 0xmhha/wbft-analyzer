@@ -57,9 +57,19 @@ func Read(ctx context.Context, r io.Reader, node, input string, emit func(logs.E
 			stats.Malformed++
 			continue
 		}
-		var who, engine, wall string
+		var who, engine, wall, typ string
 		_ = json.Unmarshal(m["node"], &who)
 		_ = json.Unmarshal(m["run"], &engine)
+		if _ = json.Unmarshal(m["type"], &typ); typ == "dropped" {
+			// A writer's loss report has no sequence or clock of its own. The
+			// lost records stay a sequence gap of the next record.
+			count, err := strconv.ParseInt(string(m["count"]), 10, 64)
+			if who != node || !logs.Identifier(engine) || err != nil {
+				return stats, errors.New("event source identity or numeric clock is invalid")
+			}
+			stats.Dropped += count
+			continue
+		}
 		_ = json.Unmarshal(m["t_wall"], &wall)
 		seq, e1 := strconv.ParseUint(string(m["seq"]), 10, 64)
 		mono, e2 := strconv.ParseUint(string(m["t_mono_ns"]), 10, 63)
@@ -335,7 +345,7 @@ func Metadata(m map[string]json.RawMessage) map[string]any {
 		}
 	}
 	var op string
-	if json.Unmarshal(m["op"], &op) == nil && (op == "push" || op == "pop" || op == "drop") {
+	if json.Unmarshal(m["op"], &op) == nil && (op == "push" || op == "pop" || op == "drop" || op == "replay") {
 		out["op"] = op
 	}
 	return out

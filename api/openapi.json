@@ -2820,6 +2820,10 @@
             "format": "int64",
             "type": "integer"
           },
+          "dropped": {
+            "format": "int64",
+            "type": "integer"
+          },
           "events": {
             "format": "int64",
             "type": "integer"

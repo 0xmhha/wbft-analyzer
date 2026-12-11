@@ -29,3 +29,8 @@ it("selects an exact source within equal timestamps and never invents a filtered
  const at=sourcePosition(new Projection(data),events[1]);expect(at.index).toBe(2);expect(at.selected?.line).toBe(2);expect(at.at).toBe(base.t_wall);
  const hidden=sourcePosition(new Projection(data),{...base,input:"other",node:"other"});expect(hidden.index).toBe(3);expect(hidden.selected).toBeNull();
 });
+
+it("removes a backlog entry taken out for processing, as the server fold does",()=>{
+ const s=empty("n");for(const op of ["push","push","replay"])apply(s,{...base,kind:"BACKLOG",fields:{op}});
+ expect(s.backlog).toBe(1);
+});
