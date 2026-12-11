@@ -61,7 +61,7 @@ func governanceTransitionEvidence(ctx context.Context, tx pgx.Tx, network, datas
 		entry.Replay.HeadersDataset = header
 		if op != nil {
 			entry.Point = &executionwitness.TransactionTransition{}
-			entry.Operation = &GovernanceExecutionEvidence{Witness: entry.Replay, Binding: "source_unavailable", Status: "unverified", ErrorStatus: "unverified", Reason: "source_unbound"}
+			entry.Operation = &GovernanceExecutionEvidence{Witness: entry.Replay, Binding: "source_unavailable", Status: "unverified", ErrorStatus: "unverified", ExecutingProposalStatus: "unverified", Reason: "source_unbound"}
 			if json.Unmarshal(point, entry.Point) != nil || json.Unmarshal(operation, &entry.Operation.Point) != nil || entry.Point.Index != index || entry.Point.Ordinal != int(op.Tx) || entry.Operation.Point.Index != index || entry.Operation.Point.Ordinal != int(op.Tx) || entry.Point.Hash != entry.Operation.Point.Hash || entry.Point.BlockHash != entry.Operation.Point.BlockHash {
 				rows.Close()
 				return result, ErrGovernanceTransitionBinding

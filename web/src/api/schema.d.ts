@@ -4827,9 +4827,12 @@ export interface components {
             binding: "matched" | "header_unavailable" | "header_mismatch" | "config_mismatch" | "network_mismatch" | "source_unavailable";
             /** @enum {string} */
             error_status: "unverified" | "not_reported" | "matched" | "mismatch";
+            /** @enum {string} */
+            executing_proposal_status: "unverified" | "not_applicable" | "not_reported" | "matched" | "mismatch" | "ambiguous";
+            observed_executing_proposal_id: string | null;
             point: components["schemas"]["ExecutionwitnessTransaction"];
             /** @enum {string} */
-            reason: "source_unavailable" | "source_unbound" | "nested_path_unmapped" | "source_hash_unavailable" | "identity_mismatch" | "outcome_mismatch" | "outcome_unavailable" | "logs_mismatch" | "matched";
+            reason: "source_unavailable" | "source_unbound" | "nested_path_unmapped" | "source_hash_unavailable" | "identity_mismatch" | "outcome_mismatch" | "outcome_unavailable" | "logs_mismatch" | "executing_proposal_mismatch" | "matched";
             /** @enum {string} */
             status: "unverified" | "matched" | "mismatch";
             witness: components["schemas"]["StoreGovernanceExecutionWitness"];
@@ -4838,6 +4841,8 @@ export interface components {
             /** @enum {string} */
             error_status: "unverified" | "not_reported" | "matched" | "mismatch" | "ambiguous";
             evidence: components["schemas"]["StoreGovernanceExecutionEvidence"][];
+            /** @enum {string} */
+            executing_proposal_status: "unverified" | "not_applicable" | "not_reported" | "matched" | "mismatch" | "ambiguous";
             /** @enum {string} */
             status: "unverified" | "matched" | "mismatch" | "ambiguous";
             truncated: boolean;
