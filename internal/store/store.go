@@ -307,7 +307,9 @@ func nonNil(s []string) []string {
 }
 
 // Series returns the trend points of a network for a kind and node (empty
-// for all nodes), in report time order.
+// for all nodes), in report time order: by the time At names, then by At
+// as written and by report. Points whose At is not an RFC 3339 time come
+// last, by At as written.
 func (s *Store) Series(ctx context.Context, networkID int64, kind, node string) ([]TrendPoint, error) {
 	rows, err := s.pool.Query(ctx, seriesQuery, networkID, kind, node)
 	if err != nil {
@@ -316,15 +318,20 @@ func (s *Store) Series(ctx context.Context, networkID int64, kind, node string) 
 	return collect(rows, scanTrendPoint)
 }
 
-const seriesQuery = `SELECT report_id, at, kind, node, rate FROM trend_points
-	WHERE network_id = $1 AND kind = $2 AND node = $3 ORDER BY at, report_id`
+// seriesOrder is the order of Series; at_time is NULL for a time that is
+// not RFC 3339, and NULLs sort last.
+const seriesOrder = ` ORDER BY at_time, at, report_id`
 
-// SeriesBetween is Series limited to the points with from <= At <= to.
-// Times are compared as written; reports write them in RFC 3339 UTC, the
-// order Series and the alert rules use too.
+const seriesQuery = `SELECT report_id, at, kind, node, rate FROM trend_points
+	WHERE network_id = $1 AND kind = $2 AND node = $3` + seriesOrder
+
+// SeriesBetween is Series limited to the points with from <= At <= to,
+// compared as times. A point whose At is not an RFC 3339 time is compared
+// as written, as before times were parsed.
 func (s *Store) SeriesBetween(ctx context.Context, networkID int64, kind, node, from, to string) ([]TrendPoint, error) {
 	rows, err := s.pool.Query(ctx, `SELECT report_id, at, kind, node, rate FROM trend_points
-		WHERE network_id = $1 AND kind = $2 AND node = $3 AND at >= $4 AND at <= $5 ORDER BY at, report_id`,
+		WHERE network_id = $1 AND kind = $2 AND node = $3 AND CASE WHEN at_time IS NULL THEN at >= $4 AND at <= $5
+			ELSE at_time >= trend_point_time($4) AND at_time <= trend_point_time($5) END`+seriesOrder,
 		networkID, kind, node, from, to)
 	if err != nil {
 		return nil, fmt.Errorf("store: %w", err)

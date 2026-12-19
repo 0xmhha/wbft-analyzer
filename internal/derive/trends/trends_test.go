@@ -108,3 +108,18 @@ func TestRuleCheck(t *testing.T) {
 		}
 	}
 }
+
+// TestEvaluateInGivenOrder: the points come in the time order of their
+// reports (Store.Series), which the text of At need not follow. Two
+// reports in one second sort the other way as text ("00.5Z" < "00Z"), so
+// the rule is evaluated on the order given.
+func TestEvaluateInGivenOrder(t *testing.T) {
+	r := Rule{Kind: "k", Window: 1, Mode: Absolute, Threshold: 0.5}
+	points := []Point{
+		{Report: "r0", At: "2026-10-12T00:00:00Z", Kind: "k", Rate: 0.02},
+		{Report: "r1", At: "2026-10-12T00:00:00.5Z", Kind: "k", Rate: 0.9},
+	}
+	if e, err := r.Evaluate(points); err != nil || e.State != Firing || e.Recent != 0.9 {
+		t.Fatalf("%+v %v; want firing on the later report, 0.9", e, err)
+	}
+}

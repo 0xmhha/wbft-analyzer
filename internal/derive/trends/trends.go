@@ -24,7 +24,7 @@ type Observation struct {
 // rate over all nodes.
 type Point struct {
 	Report string // report ID
-	At     string // the report's finish time (RFC 3339), the order of points
+	At     string // the report's finish time (RFC 3339)
 	Kind   string
 	Node   string
 	Rate   float64
@@ -126,9 +126,11 @@ func (r Rule) Check() error {
 	return nil
 }
 
-// Evaluate applies the rule to the points of its kind and node, ordered by
-// At (then by report ID). Without enough points the state is Pending; a
-// rule that does not hold is Resolved.
+// Evaluate applies the rule to the points of its kind and node, which come
+// in the time order of their reports (the order of the store's series). It
+// keeps that order: At as written need not sort in time ("00.5Z" sorts
+// before "00Z"). Without enough points the state is Pending; a rule that
+// does not hold is Resolved.
 func (r Rule) Evaluate(points []Point) (Evaluation, error) {
 	if err := r.Check(); err != nil {
 		return Evaluation{}, err
@@ -139,12 +141,6 @@ func (r Rule) Evaluate(points []Point) (Evaluation, error) {
 			series = append(series, p)
 		}
 	}
-	sort.SliceStable(series, func(i, j int) bool {
-		if series[i].At != series[j].At {
-			return series[i].At < series[j].At
-		}
-		return series[i].Report < series[j].Report
-	})
 	need := r.Window
 	if r.Mode == Relative {
 		need += r.Baseline
