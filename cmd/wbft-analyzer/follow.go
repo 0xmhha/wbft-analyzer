@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/signal"
 	"strconv"
+	"strings"
 	"sync"
 	"syscall"
 	"time"
@@ -165,11 +166,17 @@ func runFollow(args []string, stdout, stderr io.Writer) int {
 	}
 	go func() { wg.Wait(); close(updates) }()
 	code := exitOK
+	// recovered[node]: the last step of the source that ended before the
+	// stop succeeded. A follow that stops while a source has not recovered
+	// (its last step failed, or none ended) keeps that cursor, but did not
+	// keep up: it exits 69, not 0.
+	recovered := map[string]bool{}
 	for u := range updates {
 		if u.err != nil {
 			if ctx.Err() != nil {
 				continue
 			}
+			recovered[u.node] = false
 			// Transport errors can contain credentials; log labels and categories only.
 			detail := "source unavailable or incomplete; cursor retained"
 			if errors.Is(u.err, ingest.ErrFollowIncomplete) {
@@ -188,7 +195,10 @@ func runFollow(args []string, stdout, stderr io.Writer) int {
 				detail += ")"
 			}
 			fmt.Fprintf(stderr, "follow %s: %s\n", u.node, detail)
-		} else if u.result.Headers > 0 {
+			continue
+		}
+		recovered[u.node] = true
+		if u.result.Headers > 0 {
 			if e = json.NewEncoder(stdout).Encode(struct {
 				Node string `json:"node"`
 				ingest.FollowResult
@@ -197,6 +207,16 @@ func runFollow(args []string, stdout, stderr io.Writer) int {
 				code = exitInternal
 			}
 		}
+	}
+	var down []string
+	for _, n := range nodes {
+		if !recovered[n] {
+			down = append(down, n)
+		}
+	}
+	if len(down) > 0 && code == exitOK {
+		fmt.Fprintf(stderr, "follow stopped while %s had not recovered; cursor retained\n", strings.Join(down, ", "))
+		code = exitUnavailable
 	}
 	return code
 }
