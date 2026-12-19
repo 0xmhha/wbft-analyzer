@@ -48,6 +48,20 @@ func TestGuard(t *testing.T) {
 		{"same-origin post", open, "POST", "127.0.0.1:8080",
 			map[string]string{"Content-Type": "application/json; charset=utf-8", "Origin": "http://127.0.0.1:8080"}, 404, false},
 		{"post without origin", open, "POST", "127.0.0.1:8080", map[string]string{"Content-Type": "application/json"}, 404, false},
+		{"null origin", open, "POST", "127.0.0.1:8080", map[string]string{"Content-Type": "application/json", "Origin": "null"}, 403, false},
+		// A browser tells with Sec-Fetch-Site whether a request comes from
+		// the same origin; the Origin's host alone does not tell a page of
+		// another scheme on the same host and port.
+		{"cross-site post with a matching origin host", open, "POST", "127.0.0.1:8080",
+			map[string]string{"Content-Type": "application/json", "Origin": "https://127.0.0.1:8080", "Sec-Fetch-Site": "cross-site"}, 403, false},
+		{"same-site post", open, "PUT", "127.0.0.1:8080",
+			map[string]string{"Content-Type": "application/json", "Origin": "http://127.0.0.1:8080", "Sec-Fetch-Site": "same-site"}, 403, false},
+		{"cross-site post with the token", authed, "POST", "analyzer.example", map[string]string{"Content-Type": "application/json",
+			"Authorization": "Bearer " + token, "Origin": "https://analyzer.example", "Sec-Fetch-Site": "cross-site"}, 403, false},
+		{"same-origin post, fetch metadata", open, "POST", "127.0.0.1:8080",
+			map[string]string{"Content-Type": "application/json", "Origin": "http://127.0.0.1:8080", "Sec-Fetch-Site": "same-origin"}, 404, false},
+		{"same-origin post with the token", authed, "DELETE", "analyzer.example", map[string]string{"Content-Type": "application/json",
+			"Authorization": "Bearer " + token, "Origin": "https://analyzer.example", "Sec-Fetch-Site": "same-origin"}, 404, false},
 		// The front end's files: no token needed, loopback host without
 		// one, read only.
 		{"page", open, "GET", "127.0.0.1:8080", nil, 404, true},

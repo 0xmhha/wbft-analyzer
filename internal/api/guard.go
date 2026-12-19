@@ -7,7 +7,6 @@ import (
 	"mime"
 	"net"
 	"net/http"
-	"net/url"
 	"strings"
 )
 
@@ -48,8 +47,8 @@ const webCSP = "default-src 'none'; script-src 'self'; style-src 'self'; img-src
 // security headers, then the bearer token when the server has one, or,
 // without a token, a loopback Host (so that a web page cannot reach the
 // local server under a name of its own, DNS rebinding), and for writes a
-// JSON body from the same origin (so that a page cannot post a form to
-// it).
+// JSON body from the same origin (crossOrigin, so that a page of another
+// site cannot write to it).
 //
 // The front end's files (static) carry no data: they are served without
 // the token, so that a browser can load the page that then asks for it,
@@ -93,7 +92,7 @@ func (s *Server) guard(next http.Handler, static bool) http.Handler {
 				writeError(w, http.StatusMethodNotAllowed, "the front end's files are read only")
 				return
 			}
-			if o := r.Header.Get("Origin"); o != "" && !sameOrigin(o, r.Host) {
+			if crossOrigin.Check(r) != nil {
 				writeError(w, http.StatusForbidden, "cross-origin writes are refused")
 				return
 			}
@@ -114,7 +113,13 @@ func hostOnly(hostport string) string {
 	return strings.Trim(hostport, "[]")
 }
 
-func sameOrigin(origin, host string) bool {
-	u, err := url.Parse(origin)
-	return err == nil && (u.Scheme == "http" || u.Scheme == "https") && strings.EqualFold(u.Host, host)
-}
+// crossOrigin refuses the writes a browser sends from another origin
+// (CSRF). Without a token the server's credential is the loopback address
+// a local browser can reach, so a page of any site could otherwise write;
+// with a token the browser does not add it by itself, and the check is a
+// second line. A browser's Sec-Fetch-Site must say same-origin (or none,
+// a request the user made); without it, the host of the Origin must be
+// the request's Host. A request with neither header is not a browser's
+// (a command-line client) and passes: it carries the token, or comes from
+// this machine, itself.
+var crossOrigin = http.NewCrossOriginProtection()
