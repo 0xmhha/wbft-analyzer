@@ -11,7 +11,7 @@ export function Headers({ net, onAuth, focus, sourceError }: { net: number; onAu
   const overview = useLoad(async () => {
     const [bounds, datasets] = await Promise.all([
       get("/v1/networks/{net}/header-bounds", { path: { net } }),
-      get("/v1/networks/{net}/datasets", { path: { net } }),
+      get("/v1/networks/{net}/datasets", { path: { net }, query: { kind: "range,observations" } }),
     ]);
     return { bounds, datasets: datasets.datasets };
   }, [net]);

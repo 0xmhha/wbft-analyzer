@@ -8,7 +8,7 @@ type Projection=Schemas["ReconstructProjection"];
 
 export function Reconstruction({net,onAuth}:{net:number;onAuth:()=>void}) {
  const [dataset,setDataset]=useState(0),[refresh,setRefresh]=useState(0);
- const load=useLoad(async()=>(await get("/v1/networks/{net}/datasets",{path:{net}})).datasets.filter(d=>d.kind==="run"&&d.status==="complete"),[net,refresh]);
+ const load=useLoad(async()=>(await get("/v1/networks/{net}/datasets",{path:{net},query:{kind:"run"}})).datasets.filter(d=>d.kind==="run"&&d.status==="complete"),[net,refresh]);
  return <section><h1>Reconstructed core comparison</h1><p>Compare observed processing inputs with the WBFT core, with all improvements disabled. Results are cross-implementation difference candidates. A completed comparison does not decide specification compliance.</p><button type="button" onClick={()=>setRefresh(n=>n+1)}>Refresh results</button><Pending load={load} onAuth={onAuth}/>{load.state==="done"&&<><label>Log dataset <select value={dataset} onChange={e=>setDataset(Number(e.target.value))}><option value={0}>Select a dataset</option>{load.data.map(d=><option key={d.id} value={d.id}>{d.name}</option>)}</select></label>{dataset>0&&<Runs key={dataset} net={net} dataset={dataset} refresh={refresh} onAuth={onAuth}/>}</>}</section>;
 }
 function Runs({net,dataset,refresh,onAuth}:{net:number;dataset:number;refresh:number;onAuth:()=>void}) {

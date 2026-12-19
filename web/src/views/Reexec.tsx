@@ -12,7 +12,7 @@ type SourcePointer=Pick<Step,"ordinal"|"file">;
 
 export function Reexec({net,onAuth}:{net:number;onAuth:()=>void}) {
  const [refresh,setRefresh]=useState(0),[dataset,setDataset]=useState(0);
- const datasets=useLoad(async()=>(await get("/v1/networks/{net}/datasets",{path:{net}})).datasets.filter(d=>d.kind==="messages"),[net,refresh]);
+ const datasets=useLoad(async()=>(await get("/v1/networks/{net}/datasets",{path:{net},query:{kind:"messages"}})).datasets.filter(d=>d.kind==="messages"),[net,refresh]);
  return <section><h1>Core replay</h1><p>Compare original journal inputs with the actual WBFT core. Visual playback shows recorded events; these runs execute the core. Incomplete inputs and a different or unknown source version cannot establish reproduction.</p><button type="button" onClick={()=>setRefresh(n=>n+1)}>Refresh runs</button><Pending load={datasets} onAuth={onAuth}/>{datasets.state==="done"&&<><label>Journal dataset <select value={dataset} onChange={e=>setDataset(Number(e.target.value))}><option value={0}>Select a dataset</option>{datasets.data.map(d=><option key={d.id} value={d.id}>{d.name}</option>)}</select></label>{datasets.data.filter(d=>d.id===dataset).map(d=><Dataset key={d.id} net={net} dataset={d.id} name={d.name} refresh={refresh} onAuth={onAuth}/>)}</>}</section>;
 }
 function Dataset({net,dataset,name,refresh,onAuth}:{net:number;dataset:number;name:string;refresh:number;onAuth:()=>void}) {

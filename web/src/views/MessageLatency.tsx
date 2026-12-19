@@ -13,7 +13,7 @@ const empty: Filters = { metric: "", phase: "", strength: "", path: "", clock: "
 function dimension(g: Group) { return `${g.key.metric} · ${g.key.phase} · ${g.key.strength} · ${g.key.path} · ${g.key.clock}`; }
 
 export function MessageLatency({ net, onAuth }: { net: number; onAuth: () => void }) {
- const datasets = useLoad(async () => (await get("/v1/networks/{net}/datasets", { path: { net } })).datasets.filter(d => d.kind === "run" || d.kind === "messages"), [net]);
+ const datasets = useLoad(async () => (await get("/v1/networks/{net}/datasets", { path: { net }, query: { kind: "run,messages" } })).datasets.filter(d => d.kind === "run" || d.kind === "messages"), [net]);
  const [chosen, choose] = useState(0);
  const id = chosen || (datasets.state === "done" ? datasets.data.at(-1)?.id : 0) || 0;
  const run = datasets.state === "done" ? datasets.data.find(d => d.id === id) : undefined;

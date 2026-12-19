@@ -7,7 +7,7 @@ type Evidence = Schemas["StoreReexecEventEvidence"];
 
 export function ReplayEventEvidence({ net, dataset, run, ordinal, onAuth }: { net: number; dataset: number; run: number; ordinal: number; onAuth: () => void }) {
  const [events, setEvents] = useState(0);
- const choices = useLoad(async () => (await get("/v1/networks/{net}/datasets", { path: { net } })).datasets.filter(d => d.kind === "run" && d.status === "complete"), [net]);
+ const choices = useLoad(async () => (await get("/v1/networks/{net}/datasets", { path: { net }, query: { kind: "run" } })).datasets.filter(d => d.kind === "run" && d.status === "complete"), [net]);
  const load = useLoad(() => events ? get("/v1/networks/{net}/datasets/{dataset}/reexec/{reexec}/events", { path: { net, dataset, reexec: run }, query: { ordinal, event_dataset: events } }) : Promise.resolve(null), [net, dataset, run, ordinal, events]);
  return <aside aria-label="Recorded step events"><h3>Recorded step events</h3><p>Select the original event dataset. Links require the same retained source, verified message outcomes and clocks, and explicitly recorded writer, engine and step. Missing identity remains unknown.</p><Pending load={choices} onAuth={onAuth}/>{choices.state === "done" && <label>Event evidence dataset <select value={events} onChange={e => setEvents(Number(e.target.value))}><option value={0}>Select an event dataset</option>{choices.data.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}</select></label>}<Pending load={load} onAuth={onAuth}/>{load.state === "done" && load.data && <ReplayEventList net={net} evidence={load.data}/>}</aside>;
 }

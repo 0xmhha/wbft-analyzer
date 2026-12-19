@@ -38,7 +38,7 @@ export function EmpiricalModel({model}:{model?:Schemas["ScenarioEmpiricalProject
 }
 export function Scenarios({net,onAuth}:{net:number;onAuth:()=>void}){
  const [dataset,setDataset]=useState(0),[refresh,setRefresh]=useState(0);
- const load=useRefreshingLoad(async()=>(await get("/v1/networks/{net}/datasets",{path:{net}})).datasets.filter(d=>d.kind==="messages"),[net,refresh]);
+ const load=useRefreshingLoad(async()=>(await get("/v1/networks/{net}/datasets",{path:{net},query:{kind:"messages"}})).datasets.filter(d=>d.kind==="messages"),[net,refresh]);
  return <section><h1>Network experiments</h1><p>Fit recorded WBFT inputs, execute independent baseline seeds, and compare an explicit directed network change. Original records and generated outcomes remain separate.</p><button onClick={()=>setRefresh(r=>r+1)}>Refresh network experiments</button><Pending load={load} onAuth={onAuth}/>{load.state==="done"&&<><label>Message dataset <select value={dataset} onChange={e=>setDataset(Number(e.target.value))}><option value={0}>Select a dataset</option>{load.data.map(d=><option key={d.id} value={d.id}>{d.name} · {d.status}</option>)}</select></label>{load.data.filter(d=>d.id===dataset).map(d=><Experiments key={d.id} net={net} dataset={d.id} refresh={refresh} onAuth={onAuth}/>)}</>}</section>;
 }
 function Experiments({net,dataset,refresh,onAuth}:{net:number;dataset:number;refresh:number;onAuth:()=>void}){

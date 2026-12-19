@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/http"
 	"strconv"
+	"strings"
 
 	"github.com/0xmhha/wbft-analyzer/internal/source/headers"
 	"github.com/0xmhha/wbft-analyzer/internal/store"
@@ -31,16 +32,20 @@ func (s *Server) datasets(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	kind := q.Get("kind")
+	// A view asks for the kinds it shows, separated by commas.
+	var kinds []string
 	if q.Has("kind") {
-		switch kind {
-		case "run", "range", "follow", "reports", "messages", "observations", "runtime", "governance":
-		default:
-			writeError(w, 400, "invalid dataset kind")
-			return
+		kinds = strings.Split(q.Get("kind"), ",")
+		for _, kind := range kinds {
+			switch kind {
+			case "run", "range", "follow", "reports", "messages", "observations", "runtime", "governance":
+			default:
+				writeError(w, 400, "invalid dataset kind")
+				return
+			}
 		}
 	}
-	ds, err := s.Store.DatasetsByKind(r.Context(), n.ID, kind)
+	ds, err := s.Store.DatasetsByKind(r.Context(), n.ID, kinds...)
 	if err != nil {
 		s.fail(w, r, err)
 		return

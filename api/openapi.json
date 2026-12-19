@@ -17792,7 +17792,7 @@
             }
           },
           {
-            "description": "optional dataset kind: run, range, follow, reports, messages, observations, runtime or governance",
+            "description": "optional dataset kinds, separated by commas: run, range, follow, reports, messages, observations, runtime or governance",
             "in": "query",
             "name": "kind",
             "required": false,
@@ -17833,7 +17833,7 @@
             "description": "the request failed"
           }
         },
-        "summary": "Datasets and their import status, progress and errors; optionally restricted to one kind before node metadata is computed."
+        "summary": "Datasets and their import status, progress and errors; optionally restricted to some kinds before node metadata is computed."
       }
     },
     "/v1/networks/{net}/datasets/{dataset}": {

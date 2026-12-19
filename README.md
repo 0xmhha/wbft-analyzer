@@ -819,9 +819,12 @@ and native RPC claims do not prove event capture or message-delivery completenes
 
 The screen requests `GET /v1/networks/{net}/datasets?kind=follow`, so automatic
 refreshes do not load every historical header and observation child dataset.
-Dataset lists also accept `run`, `range`, `reports`, `messages`, `observations`
-and `runtime` as a single kind filter. Omitting the filter retains the full list;
-empty, repeated, unknown kinds and unrecognized query parameters are rejected.
+Dataset lists also accept `run`, `range`, `reports`, `messages`, `observations`,
+`runtime` and `governance`, and several kinds separated by commas
+(`kind=run,messages`). Every screen asks for the kinds it shows; only the
+datasets screen, which manages them all, reads the full list. Omitting the
+filter retains the full list; empty, repeated (`kind=a&kind=b`), unknown kinds
+and unrecognized query parameters are rejected.
 
 The 72-hour acceptance run with a node restart and RPC interruption remains a
 separate runtime check; short regression tests do not complete that requirement.
