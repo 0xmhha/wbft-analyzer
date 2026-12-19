@@ -3,6 +3,7 @@ import { get, type Schemas } from "../api/client";
 import { activationWindows } from "../activationWindows";
 import { phaseEvidenceLink } from "../phaseComparison";
 import { Pending, useLoad } from "../ui";
+import { DatasetChoices } from "./FollowChildren";
 import { seconds } from "./PhaseLatency";
 import { PhaseComparisonBands } from "./RunPhaseComparison";
 
@@ -11,7 +12,6 @@ type Query = { capture: number; key: string; before: number; after: number; metr
 type Window = { label: string; comparison: Schemas["StorePhaseComparison"] };
 
 export function ActivationPhaseComparison({ net, dataset, onAuth }: { net: number; dataset: number; onAuth: () => void }) {
-  const captures = useLoad(async () => (await get("/v1/networks/{net}/datasets", { path: { net }, query: { kind: "observations" } })).datasets.filter((d) => d.status === "complete"), [net]);
   const [captureID, setCaptureID] = useState(0), [key, setKey] = useState("");
   const capture = useLoad(async () => captureID ? get("/v1/networks/{net}/datasets/{dataset}/observations", { path: { net, dataset: captureID } }) : null, [net, captureID]);
   const declaration = capture.state === "done" && capture.data?.dataset_id === captureID ? capture.data : null;
@@ -28,14 +28,17 @@ export function ActivationPhaseComparison({ net, dataset, onAuth }: { net: numbe
   const hasChart = chartRuns.some((run) => run.summary.groups.some((group) => group.valid > 0));
   return <details className="activation-phase-comparison"><summary>Compare phases around a reported rule activation</summary>
     <p>Compare this run before and at or after a rule activation height reported by a completed node capture on the same chain and genesis. The declaration is a recorded node claim. It does not prove that run observers used the rule or that a measured difference was caused by it.</p>
-    <Pending load={captures} onAuth={onAuth} />
     <form onSubmit={(event) => {
       event.preventDefault();
       if (!declaration || !Object.hasOwn(declaration.node.rule_activations, key)) { setError("Choose a rule explicitly reported by the selected capture."); return; }
       try { activationWindows(declaration.node.rule_activations[key]!, before, after); } catch (failure) { setError((failure as Error).message); return; }
       setError(""); setSource(null); setQuery({ capture: captureID, key, before: Number(before), after: Number(after), metric, ...(node ? { node } : {}) });
     }}>
-      <div className="controls"><label>Activation declaration capture <select value={captureID} onChange={(event) => { setCaptureID(Number(event.target.value)); setKey(""); setQuery(null); setSource(null); setError(""); }}><option value={0}>Choose a completed capture</option>{captures.state === "done" && captures.data.map((d) => <option key={d.id} value={d.id}>{d.name} (capture {d.id})</option>)}</select></label>
+      <div className="controls"><DatasetChoices net={net} kind="observations" onAuth={onAuth}>{(datasets) => {
+        // The chosen capture stays chosen while another page of a follow's captures is shown.
+        const complete = datasets.filter((d) => d.status === "complete");
+        return <label>Activation declaration capture <select value={captureID} onChange={(event) => { setCaptureID(Number(event.target.value)); setKey(""); setQuery(null); setSource(null); setError(""); }}><option value={0}>Choose a completed capture</option>{captureID !== 0 && !complete.some((d) => d.id === captureID) && <option value={captureID}>capture {captureID}</option>}{complete.map((d) => <option key={d.id} value={d.id}>{d.name} (capture {d.id})</option>)}</select></label>;
+      }}</DatasetChoices>
         <label>Reported rule <select value={key} onChange={(event) => { setKey(event.target.value); setQuery(null); setSource(null); setError(""); }}><option value="">Choose a reported rule</option>{keys.map((value) => <option key={value}>{value}</option>)}</select></label>
         <label>Heights before activation <input value={before} inputMode="numeric" onChange={(event) => setBefore(event.target.value)} /></label>
         <label>Heights at or after activation <input value={after} inputMode="numeric" onChange={(event) => setAfter(event.target.value)} /></label>

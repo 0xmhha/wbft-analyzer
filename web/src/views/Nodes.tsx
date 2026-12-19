@@ -3,6 +3,7 @@ import {NodeRuleComparison} from "./NodeRuleComparison";
 import {useState} from "react";
 import {get,type Schemas} from "../api/client";
 import {Pending,useLoad} from "../ui";
+import {DatasetChoices} from "./FollowChildren";
 type Capture=Schemas["StoreObservationCapture"];
 type Row=Schemas["StoreObservationRow"];
 export function RoundChangeClaims({comparison}:{comparison:Capture["round_changes"]}){
@@ -10,10 +11,13 @@ export function RoundChangeClaims({comparison}:{comparison:Capture["round_change
  return <section aria-label="Round-change claims comparison"><h2>Round-change claims comparison: {comparison?.status||"not captured"}</h2><p>The computed count uses retained participation records. The reported count is a separate RPC claim. Gaps and header-only rows cannot establish complete local round-change history; these calls are not an atomic snapshot.</p>{comparison?<><table aria-label="Recorded round-change claim counts"><thead><tr><th>Computed from participation</th><th>Reported RPC</th><th>Different rows</th></tr></thead><tbody><tr><td>{count(comparison.computed_count)}</td><td>{count(comparison.reported_count)}</td><td>{count(comparison.different_rows)}</td></tr></tbody></table>{comparison.status==="unavailable"&&<p>Comparison unavailable. Inspect the original request availability below.</p>}{comparison.different_fields.length>0&&<p>Different round-change fields: {comparison.different_fields.join(", ")}. Both original requests remain available below.</p>}</>:<p>This capture has no round-change RPC request. It does not establish zero changes.</p>}</section>
 }
 export function Nodes({net,onAuth}:{net:number;onAuth:()=>void}){
- const datasets=useLoad(async()=>(await get("/v1/networks/{net}/datasets",{path:{net},query:{kind:"observations"}})).datasets.filter(d=>d.kind==="observations"),[net]);
- const [chosen,choose]=useState(0);const id=chosen||(datasets.state==="done"?datasets.data.at(-1)?.id:0)||0;
+ // The captures of a follow (one per batch) are offered by follow, a page at a time.
+ return <section className="node-observations"><h1>Native node observations</h1><p>Read-only RPC claims over a bounded historical range. Calls are collected independently; this is not an atomic node snapshot. Local participation, header-only participation and gaps do not prove complete event coverage or message delivery.</p><DatasetChoices net={net} kind="observations" onAuth={onAuth}>{datasets=><Captures net={net} datasets={datasets.filter(d=>d.kind==="observations")} onAuth={onAuth}/>}</DatasetChoices></section>
+}
+function Captures({net,datasets,onAuth}:{net:number;datasets:Schemas["StoreDataset"][];onAuth:()=>void}){
+ const [chosen,choose]=useState(0);const id=(datasets.some(d=>d.id===chosen)?chosen:datasets.at(-1)?.id)||0;
  const capture=useLoad(async()=>id?get("/v1/networks/{net}/datasets/{dataset}/observations",{path:{net,dataset:id}}):null,[net,id]);
- return <section className="node-observations"><h1>Native node observations</h1><p>Read-only RPC claims over a bounded historical range. Calls are collected independently; this is not an atomic node snapshot. Local participation, header-only participation and gaps do not prove complete event coverage or message delivery.</p><Pending load={datasets} onAuth={onAuth}/>{datasets.state==="done"&&(datasets.data.length?<label>Observation capture <select value={id} onChange={e=>choose(Number(e.target.value))}>{datasets.data.map(d=><option key={d.id} value={d.id}>{d.name} · {d.status}</option>)}</select></label>:<p>No observation captures.</p>)}{datasets.state==="done"&&<NodeRuleComparison net={net} datasets={datasets.data} onAuth={onAuth} onCapture={choose}/>}<Pending load={capture} onAuth={onAuth}/>{capture.state==="done"&&capture.data&&<NodeCapture key={`${id}:${capture.data.snapshot}`} net={net} capture={capture.data} onAuth={onAuth}/>}</section>
+ return <>{datasets.length?<label>Observation capture <select value={id} onChange={e=>choose(Number(e.target.value))}>{datasets.map(d=><option key={d.id} value={d.id}>{d.name} · {d.status}</option>)}</select></label>:<p>No observation captures.</p>}<NodeRuleComparison net={net} datasets={datasets} onAuth={onAuth} onCapture={choose}/><Pending load={capture} onAuth={onAuth}/>{capture.state==="done"&&capture.data&&<NodeCapture key={`${id}:${capture.data.snapshot}`} net={net} capture={capture.data} onAuth={onAuth}/>}</>
 }
 function NodeCapture({net,capture,onAuth}:{net:number;capture:Capture;onAuth:()=>void}){
  const dataset=capture.dataset_id,node=capture.node;

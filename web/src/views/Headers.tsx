@@ -1,10 +1,11 @@
 import {EpochRegistry} from "./EpochRegistry";
 import {HeaderGovernance} from "./HeaderGovernance";
 import { useState } from "react";
-import { get } from "../api/client";
+import { get, type Schemas } from "../api/client";
 import { evidenceMatches, included, pageEnd } from "../headers";
 import type { HeaderRow, Evidence } from "../headers";
 import { Pending, useLoad } from "../ui";
+import { FollowList } from "./FollowChildren";
 
 /** Immutable header participation with optional, explicitly scoped node copies. */
 export function Headers({ net, onAuth, focus, sourceError }: { net: number; onAuth: () => void; focus?:{index:string;dataset:number;node:string}; sourceError?:string }) {
@@ -13,16 +14,20 @@ export function Headers({ net, onAuth, focus, sourceError }: { net: number; onAu
       get("/v1/networks/{net}/header-bounds", { path: { net } }),
       get("/v1/networks/{net}/datasets", { path: { net }, query: { kind: "range,observations" } }),
     ]);
-    return { bounds, datasets: datasets.datasets };
+    return { bounds, datasets: datasets.datasets, follows: datasets.follows };
   }, [net]);
   const [start, setStart] = useState(focus?.index||"");
   const [draft, setDraft] = useState(focus?.index||"");
   const [dataset, setDataset] = useState(focus?.dataset||0);
   const [node, setNode] = useState(focus?.node||"");
+  // A node copy picked among a follow's header captures, which the list summarizes by follow.
+  const [picked, setPicked] = useState<Schemas["StoreDataset"] | null>(null);
   const [selected, setSelected] = useState<HeaderRow | null>(null);
   const [validator, setValidator] = useState<string | undefined>(undefined);
   const [view, setView] = useState<"participation" | "proposers" | "epochs">("participation");
   const bounds = overview.state === "done" ? overview.data.bounds : null;
+  const copies = overview.state === "done" ? overview.data.datasets.filter((d) => d.copy_nodes.length > 0) : [];
+  const copy = copies.find((d) => d.id === dataset) ?? (picked?.id === dataset ? picked : undefined);
   const from = start || bounds?.from || "0";
   const to = pageEnd(from, bounds?.to || from);
   const window = useLoad(async () => {
@@ -45,13 +50,15 @@ export function Headers({ net, onAuth, focus, sourceError }: { net: number; onAu
     <p className="muted">Participation at h uses the previous seals in h+1. Absent inclusion is normal for some validators. A linked successor establishes the decision round, without timeout or message causes. Without it, the decision and earlier proposer opportunities remain unknown; a selected node copy stays separate.</p>
     <Pending load={overview} onAuth={onAuth} />
     {bounds && <p>{bounds.count.toLocaleString()} stored headers · indices {bounds.from ?? "none"}–{bounds.to ?? "none"} · {(bounds.bytes / 1048576).toFixed(1)} MiB of header facts</p>}
-    {overview.state === "done" && <details><summary>Import status and datasets</summary><table><thead><tr><th>Dataset</th><th>Status</th><th>Processed</th><th>Error</th></tr></thead><tbody>{overview.data.datasets.map((d) => <tr key={d.id}><td>{d.name}</td><td>{d.status}</td><td>{d.progress}</td><td>{d.error}</td></tr>)}</tbody></table></details>}
+    {overview.state === "done" && <details><summary>Import status and datasets</summary><table><thead><tr><th>Dataset</th><th>Status</th><th>Processed</th><th>Error</th></tr></thead><tbody>{overview.data.datasets.map((d) => <tr key={d.id}><td>{d.name}</td><td>{d.status}</td><td>{d.progress}</td><td>{d.error}</td></tr>)}</tbody></table>
+      {overview.data.follows.length > 0 && <p>The header and observation captures of follows, two per batch, are listed by follow. Open a follow to page its captures from the shown window and use one as the node copy.</p>}
+      <FollowList net={net} follows={overview.data.follows} kind="range,observations" start={from} onAuth={onAuth} action={(d) => d.copy_nodes.length > 0 && <button type="button" onClick={() => { setPicked(d); setDataset(d.id); setNode(d.copy_nodes[0] || ""); }}>Use node copy</button>} /></details>}
     <form className="controls" onSubmit={(e) => { e.preventDefault(); if (/^\d+$/.test(draft) && BigInt(draft) <= BigInt(bounds?.to || "0")) { setStart(String(BigInt(draft))); setSelected(null); } }}>
       <label>First index <input value={draft} onChange={(e) => setDraft(e.target.value)} placeholder={from} inputMode="numeric" /></label> <button>Go</button>{" "}
       <button type="button" disabled={BigInt(from) <= BigInt(bounds?.from || "0")} onClick={() => move(-128n)}>Previous</button>{" "}
       <button type="button" disabled={BigInt(to) >= BigInt(bounds?.to || "0")} onClick={() => move(128n)}>Next</button>{" "}
-      <label>Node copy <select value={dataset} onChange={(e) => { const id=Number(e.target.value); setDataset(id); setNode(overview.state === "done" ? overview.data.datasets.find((d) => d.id===id)?.copy_nodes[0] || "" : ""); }}><option value={0}>No copy</option>{overview.state === "done" && overview.data.datasets.filter((d)=>d.copy_nodes.length>0).map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}</select></label>{" "}
-      {dataset !== 0 && <label>Node label <select value={node} onChange={(e) => setNode(e.target.value)}>{overview.state === "done" && overview.data.datasets.find((d) => d.id === dataset)?.copy_nodes.map((n) => <option key={n} value={n}>{n}</option>)}</select></label>}
+      <label>Node copy <select value={dataset} onChange={(e) => { const id=Number(e.target.value); setDataset(id); setNode((copies.find((d) => d.id===id) ?? (picked?.id===id ? picked : undefined))?.copy_nodes[0] || ""); }}><option value={0}>No copy</option>{dataset !== 0 && !copies.some((d) => d.id === dataset) && <option value={dataset}>{copy?.name ?? `dataset ${dataset}`}</option>}{copies.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}</select></label>{" "}
+      {dataset !== 0 && <label>Node label <select value={node} onChange={(e) => setNode(e.target.value)}>{(copy?.copy_nodes ?? (node ? [node] : [])).map((n) => <option key={n} value={n}>{n}</option>)}</select></label>}
     </form>
     <nav>{(["participation", "proposers", "epochs"] as const).map((v) => <button type="button" key={v} className={view === v ? "here" : ""} onClick={() => setView(v)}>{v}</button>)}</nav>
     <Pending load={window} onAuth={onAuth} />

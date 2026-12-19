@@ -365,10 +365,24 @@
               "$ref": "#/components/schemas/StoreDataset"
             },
             "type": "array"
+          },
+          "follows": {
+            "items": {
+              "$ref": "#/components/schemas/StoreFollowSummary"
+            },
+            "type": "array"
+          },
+          "next": {
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
-          "datasets"
+          "datasets",
+          "follows",
+          "next"
         ],
         "type": "object"
       },
@@ -13573,6 +13587,23 @@
         ],
         "type": "object"
       },
+      "StoreFollowChildKind": {
+        "additionalProperties": false,
+        "properties": {
+          "count": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "kind": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "count",
+          "kind"
+        ],
+        "type": "object"
+      },
       "StoreFollowCursor": {
         "additionalProperties": false,
         "properties": {
@@ -13633,6 +13664,53 @@
           "latest_batches",
           "status",
           "total_batches"
+        ],
+        "type": "object"
+      },
+      "StoreFollowSummary": {
+        "additionalProperties": false,
+        "properties": {
+          "children": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "dataset_id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "from_index": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "kinds": {
+            "items": {
+              "$ref": "#/components/schemas/StoreFollowChildKind"
+            },
+            "type": "array"
+          },
+          "name": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "to_index": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "children",
+          "dataset_id",
+          "from_index",
+          "kinds",
+          "name",
+          "status",
+          "to_index"
         ],
         "type": "object"
       },
@@ -17799,6 +17877,43 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "description": "a follow dataset ID: list a page of its child datasets (the captures its batches reference) in batch order instead",
+            "in": "query",
+            "name": "follow",
+            "required": false,
+            "schema": {
+              "format": "int64",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "with follow: start at the batch that holds this decimal index",
+            "in": "query",
+            "name": "from",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "with follow: page size 1..1000, 100 by default",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "description": "with follow: the next value of the previous page, for the same follow and kinds",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -17833,7 +17948,7 @@
             "description": "the request failed"
           }
         },
-        "summary": "Datasets and their import status, progress and errors; optionally restricted to some kinds before node metadata is computed."
+        "summary": "Datasets and their import status, progress and errors, optionally restricted to some kinds before node metadata is computed. The child datasets of follows are summarized by follow; with follow, a page of one follow's children."
       }
     },
     "/v1/networks/{net}/datasets/{dataset}": {
