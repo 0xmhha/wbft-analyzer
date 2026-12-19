@@ -1186,6 +1186,10 @@ same operation as `DELETE /v1/networks/{net}/datasets/{dataset}` with JSON
 `{"confirm_name":"NAME"}`. Deletion intent is committed before file cleanup;
 interrupted cleanup remains `deleting` and retries with the same name. The
 `dataset deletion` command and `/deletion` endpoint retain the completed result.
+A report's dataset takes its trend points with it, so after a deletion the
+network's alert rules are evaluated again, as after a report load: a rule whose
+state changes has its webhook told. `dataset delete` takes `--webhook-allow` as
+`serve` does and prints the state changes on stderr.
 Only validated objects in the owned namespace are removed. Arbitrary files,
 symlinks and changed ownership refuse cleanup. An empty ownership marker remains
 for retry verification; it contains no journal or chain bytes.

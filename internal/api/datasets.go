@@ -75,7 +75,12 @@ func (s *Server) deleteDataset(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 400, "confirm the exact dataset name")
 		return
 	}
-	out, e := s.Store.DeleteDataset(r.Context(), network, id, request.ConfirmName)
+	out, alerts, e := s.Reporter.DeleteDataset(r.Context(), network, id, request.ConfirmName)
+	for _, a := range alerts {
+		if a.WebhookError != "" {
+			s.log().Warn("api", "method", r.Method, "path", r.URL.Path, "rule", a.Rule, "webhook", a.WebhookError)
+		}
+	}
 	switch {
 	case errors.Is(e, store.ErrNotFound):
 		writeError(w, 404, "dataset not found")
