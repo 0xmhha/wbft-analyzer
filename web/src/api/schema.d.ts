@@ -80,7 +80,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Datasets and their import status, progress and errors; optionally restricted to some kinds before node metadata is computed. */
+        /** Datasets and their import status, progress and errors, optionally restricted to some kinds before node metadata is computed. The child datasets of follows are summarized by follow; with follow, a page of one follow's children. */
         get: operations["listDatasets"];
         put?: never;
         post?: never;
@@ -1574,6 +1574,8 @@ export interface components {
         };
         DatasetList: {
             datasets: components["schemas"]["StoreDataset"][];
+            follows: components["schemas"]["StoreFollowSummary"][];
+            next: string | null;
         };
         DeleteDatasetRequest: {
             confirm_name: string;
@@ -4740,6 +4742,11 @@ export interface components {
             observations_dataset: number;
             to_index: string;
         };
+        StoreFollowChildKind: {
+            /** Format: int64 */
+            count: number;
+            kind: string;
+        };
         StoreFollowCursor: {
             /** Format: int64 */
             dataset_id: number;
@@ -4757,6 +4764,17 @@ export interface components {
             status: string;
             /** Format: int64 */
             total_batches: number;
+        };
+        StoreFollowSummary: {
+            /** Format: int64 */
+            children: number;
+            /** Format: int64 */
+            dataset_id: number;
+            from_index: string | null;
+            kinds: components["schemas"]["StoreFollowChildKind"][];
+            name: string;
+            status: string;
+            to_index: string | null;
         };
         StoreGovernanceCall: {
             /** Format: int64 */
@@ -5928,6 +5946,14 @@ export interface operations {
             query?: {
                 /** @description optional dataset kinds, separated by commas: run, range, follow, reports, messages, observations, runtime or governance */
                 kind?: string;
+                /** @description a follow dataset ID: list a page of its child datasets (the captures its batches reference) in batch order instead */
+                follow?: number;
+                /** @description with follow: start at the batch that holds this decimal index */
+                from?: string;
+                /** @description with follow: page size 1..1000, 100 by default */
+                limit?: number;
+                /** @description with follow: the next value of the previous page, for the same follow and kinds */
+                cursor?: string;
             };
             header?: never;
             path: {

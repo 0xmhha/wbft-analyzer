@@ -4,15 +4,11 @@ import (
 	"errors"
 	"net/http"
 	"strconv"
-	"strings"
 
 	"github.com/0xmhha/wbft-analyzer/internal/source/headers"
 	"github.com/0xmhha/wbft-analyzer/internal/store"
 )
 
-type DatasetList struct {
-	Datasets []store.Dataset `json:"datasets"`
-}
 type HeaderList struct {
 	Headers []headers.Row `json:"headers"`
 }
@@ -20,38 +16,6 @@ type EpochList struct {
 	Epochs []store.Epoch `json:"epochs"`
 }
 
-func (s *Server) datasets(w http.ResponseWriter, r *http.Request) {
-	n, ok := s.lookupNetwork(w, r)
-	if !ok {
-		return
-	}
-	q := r.URL.Query()
-	for key, values := range q {
-		if key != "kind" || len(values) != 1 {
-			writeError(w, 400, "one dataset kind filter is supported")
-			return
-		}
-	}
-	// A view asks for the kinds it shows, separated by commas.
-	var kinds []string
-	if q.Has("kind") {
-		kinds = strings.Split(q.Get("kind"), ",")
-		for _, kind := range kinds {
-			switch kind {
-			case "run", "range", "follow", "reports", "messages", "observations", "runtime", "governance":
-			default:
-				writeError(w, 400, "invalid dataset kind")
-				return
-			}
-		}
-	}
-	ds, err := s.Store.DatasetsByKind(r.Context(), n.ID, kinds...)
-	if err != nil {
-		s.fail(w, r, err)
-		return
-	}
-	writeJSON(w, 200, DatasetList{ds})
-}
 func (s *Server) headerBounds(w http.ResponseWriter, r *http.Request) {
 	n, ok := s.lookupNetwork(w, r)
 	if !ok {

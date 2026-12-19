@@ -822,9 +822,19 @@ refreshes do not load every historical header and observation child dataset.
 Dataset lists also accept `run`, `range`, `reports`, `messages`, `observations`,
 `runtime` and `governance`, and several kinds separated by commas
 (`kind=run,messages`). Every screen asks for the kinds it shows; only the
-datasets screen, which manages them all, reads the full list. Omitting the
-filter retains the full list; empty, repeated (`kind=a&kind=b`), unknown kinds
+datasets screen, which manages them all, reads every kind. Omitting the
+filter lists every kind; empty, repeated (`kind=a&kind=b`), unknown kinds
 and unrecognized query parameters are rejected.
+
+Dataset lists leave out the child datasets of follows (the header and
+observation captures their batches reference, two per committed batch) and
+summarize them in `follows`: for each follow, the number of its children of the
+kinds asked for, the count by kind, and the first and last index of their
+batches. `follow=ID` lists that follow's children instead, with its summary, in
+batch order and 100 per page (`limit` 1..1000): `from=INDEX` starts at the batch
+that holds the index, and `cursor` takes the `next` of the previous page, which
+is null on the last one. The headers, nodes and datasets screens show each follow
+once and page its children when it is opened.
 
 The 72-hour acceptance run with a node restart and RPC interruption remains a
 separate runtime check; short regression tests do not complete that requirement.
