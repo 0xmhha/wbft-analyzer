@@ -12,6 +12,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 
 	"github.com/0xmhha/wbft-analyzer/internal/privacy"
 	"github.com/0xmhha/wbft-analyzer/internal/reports"
@@ -25,6 +26,9 @@ var migrations embed.FS
 // Store is a connection pool on the analyzer's database.
 type Store struct {
 	pool *pgxpool.Pool
+
+	mu     sync.Mutex
+	leases map[int64]*pgx.Conn // follow dataset -> the session that holds it
 }
 
 // Open connects to the database at dsn (postgres://...). A search_path
