@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strconv"
 	"time"
 
@@ -11,6 +12,9 @@ import (
 )
 
 var ErrFollowCursor = errors.New("follow cursor or completed batch evidence changed")
+
+// ErrFollowLease is a follow whose session no longer holds its dataset.
+var ErrFollowLease = errors.New("follow dataset lock lost; reopen the source")
 
 type FollowCursor struct {
 	DatasetID  int64  `json:"dataset_id"`
@@ -63,17 +67,41 @@ func (s *Store) FollowState(ctx context.Context, id int64) (out FollowState, e e
 	return
 }
 
+// BeginFollow takes a follow dataset and its cursor. The session that holds
+// the dataset also commits its batches (CommitFollow), until release.
 func (s *Store) BeginFollow(ctx context.Context, k NetworkKey, name string, metadata json.RawMessage, from uint64, parent string) (Dataset, func(), error) {
-	d, release, e := s.beginDataset(ctx, k, name, "follow", metadata)
+	d, conn, unlock, e := s.beginDatasetLease(ctx, k, name, "follow", metadata)
 	if e != nil {
 		return d, nil, e
 	}
 	_, e = s.pool.Exec(ctx, `INSERT INTO follow_cursors(dataset_id,next_index,parent_hash) VALUES($1,$2::numeric,$3) ON CONFLICT(dataset_id) DO NOTHING`, d.ID, strconv.FormatUint(from, 10), parent)
 	if e != nil {
-		release()
+		unlock()
 		return d, nil, e
 	}
+	s.mu.Lock()
+	if s.leases == nil {
+		s.leases = map[int64]*pgx.Conn{}
+	}
+	s.leases[d.ID] = conn
+	s.mu.Unlock()
+	release := func() {
+		s.mu.Lock()
+		if s.leases[d.ID] == conn {
+			delete(s.leases, d.ID)
+		}
+		s.mu.Unlock()
+		unlock()
+	}
 	return d, release, nil
+}
+
+// followLease is the session that holds a follow dataset for this store,
+// nil when none does.
+func (s *Store) followLease(id int64) *pgx.Conn {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.leases[id]
 }
 
 func (s *Store) FollowCursor(ctx context.Context, id int64) (c FollowCursor, e error) {
@@ -84,11 +112,27 @@ func (s *Store) FollowCursor(ctx context.Context, id int64) (c FollowCursor, e e
 
 // CommitFollow links completed immutable captures and advances the cursor in
 // one transaction. A deleted child or a competing cursor cannot prove progress.
+// The transaction runs on the session that holds the dataset (BeginFollow):
+// when that session has ended, the server has freed the lock, and another
+// collector may hold the dataset, so the commit is ErrFollowLease rather
+// than one through another session.
 func (s *Store) CommitFollow(ctx context.Context, id int64, from, to uint64, parent, end string, headersID, observationsID int64) error {
 	if to < from || to == ^uint64(0) || to-from >= 100 {
 		return ErrFollowCursor
 	}
-	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+	conn := s.followLease(id)
+	if conn == nil || conn.IsClosed() {
+		return ErrFollowLease
+	}
+	e := s.commitFollow(ctx, conn, id, from, to, parent, end, headersID, observationsID)
+	if e != nil && conn.IsClosed() {
+		return fmt.Errorf("%w: %v", ErrFollowLease, e)
+	}
+	return e
+}
+
+func (s *Store) commitFollow(ctx context.Context, conn *pgx.Conn, id int64, from, to uint64, parent, end string, headersID, observationsID int64) error {
+	return pgx.BeginFunc(ctx, conn, func(tx pgx.Tx) error {
 		var next, old string
 		if e := tx.QueryRow(ctx, `SELECT next_index::text,parent_hash FROM follow_cursors WHERE dataset_id=$1 FOR UPDATE`, id).Scan(&next, &old); e != nil {
 			return e

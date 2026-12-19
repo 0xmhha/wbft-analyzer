@@ -151,6 +151,12 @@ func runFollow(args []string, stdout, stderr io.Writer) int {
 				if fatal {
 					return
 				}
+				if errors.Is(e, store.ErrFollowLease) {
+					// The session that held the dataset has ended: give the
+					// dataset up and take it again on the next attempt.
+					f.Close()
+					f = nil
+				}
 				if e == nil && r.Headers > 0 {
 					continue
 				}

@@ -79,6 +79,13 @@ var ErrDatasetImporting = errors.New("dataset is already importing")
 var ErrDatasetIdentity = errors.New("dataset name already has a different network, kind or input configuration")
 
 func (s *Store) beginDataset(ctx context.Context, k NetworkKey, name, kind string, metadata json.RawMessage) (Dataset, func(), error) {
+	d, _, release, err := s.beginDatasetLease(ctx, k, name, kind, metadata)
+	return d, release, err
+}
+
+// beginDatasetLease is beginDataset that also returns the session holding
+// the dataset's lock, until release.
+func (s *Store) beginDatasetLease(ctx context.Context, k NetworkKey, name, kind string, metadata json.RawMessage) (Dataset, *pgx.Conn, func(), error) {
 	var nid, id int64
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		if err := tx.QueryRow(ctx, `INSERT INTO networks(chain_id,genesis_hash,name,visibility) VALUES($1,$2,$3,$4) ON CONFLICT(chain_id,genesis_hash) DO UPDATE SET chain_id=EXCLUDED.chain_id RETURNING id`, k.ChainID, k.GenesisHash, k.Name, privacy.Visibility()).Scan(&nid); err != nil {
@@ -87,13 +94,13 @@ func (s *Store) beginDataset(ctx context.Context, k NetworkKey, name, kind strin
 		return tx.QueryRow(ctx, `INSERT INTO datasets(network_id,name,kind,visibility,metadata) VALUES($1,$2,$3,$5,$4) ON CONFLICT(name) DO UPDATE SET name=EXCLUDED.name RETURNING id`, nid, name, kind, metadata, privacy.Visibility()).Scan(&id)
 	})
 	if err != nil {
-		return Dataset{}, nil, err
+		return Dataset{}, nil, nil, err
 	}
 	// Dataset locks use dedicated sessions, leaving the write pool available
 	// when multiple follow streams import batches concurrently.
 	conn, err := pgx.ConnectConfig(ctx, s.pool.Config().ConnConfig.Copy())
 	if err != nil {
-		return Dataset{}, nil, err
+		return Dataset{}, nil, nil, err
 	}
 	releaseConn := func() {
 		cleanup, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -106,7 +113,7 @@ func (s *Store) beginDataset(ctx context.Context, k NetworkKey, name, kind strin
 		if err == nil {
 			err = ErrDatasetImporting
 		}
-		return Dataset{}, nil, err
+		return Dataset{}, nil, nil, err
 	}
 	var once sync.Once
 	release := func() {
@@ -122,28 +129,28 @@ func (s *Store) beginDataset(ctx context.Context, k NetworkKey, name, kind strin
 	rows, err := conn.Query(ctx, `SELECT `+datasetColumns+` FROM datasets WHERE id=$1`, id)
 	if err != nil {
 		release()
-		return Dataset{}, nil, err
+		return Dataset{}, nil, nil, err
 	}
 	d, err := one(rows, scanDataset)
 	if err != nil {
 		release()
-		return d, nil, err
+		return d, nil, nil, err
 	}
 	var adopting bool
 	if err = conn.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM dataset_storage_adoptions WHERE dataset_id=$1)`, id).Scan(&adopting); err != nil || adopting {
 		release()
 		if err != nil {
-			return d, nil, err
+			return d, nil, nil, err
 		}
-		return d, nil, ErrDatasetBusy
+		return d, nil, nil, ErrDatasetBusy
 	}
 	var deleting bool
 	if err = conn.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM dataset_deletions WHERE dataset_id=$1)`, id).Scan(&deleting); err != nil || deleting {
 		release()
 		if err != nil {
-			return d, nil, err
+			return d, nil, nil, err
 		}
-		return d, nil, ErrDatasetDeleting
+		return d, nil, nil, ErrDatasetDeleting
 	}
 
 	var a, b any
@@ -153,13 +160,13 @@ func (s *Store) beginDataset(ctx context.Context, k NetworkKey, name, kind strin
 	bb, _ := json.Marshal(b)
 	if d.NetworkID != nid || d.Kind != kind || !bytes.Equal(aa, bb) {
 		release()
-		return d, nil, ErrDatasetIdentity
+		return d, nil, nil, ErrDatasetIdentity
 	}
 	if _, err = conn.Exec(ctx, `UPDATE datasets SET status='importing',error='',updated_at=now() WHERE id=$1`, id); err != nil {
 		release()
-		return d, nil, err
+		return d, nil, nil, err
 	}
-	return d, release, nil
+	return d, conn, release, nil
 }
 func (s *Store) FinishRange(ctx context.Context, id int64, progress int64, detail string) error {
 	state := "complete"

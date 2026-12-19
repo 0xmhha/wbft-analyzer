@@ -18,10 +18,12 @@ import (
 	"github.com/0xmhha/wbft-analyzer/internal/source/headers"
 	"github.com/0xmhha/wbft-analyzer/internal/source/observe"
 	"github.com/0xmhha/wbft-analyzer/internal/source/rpc"
+	"github.com/0xmhha/wbft-analyzer/internal/store"
 	"github.com/0xmhha/wbft/codec"
 	"github.com/0xmhha/wbft/observe/journal"
 	"github.com/0xmhha/wbft/observe/participation"
 	"github.com/0xmhha/wbft/types"
+	"github.com/jackc/pgx/v5"
 )
 
 // Only the pre-existing public header samples are read. All native replies
@@ -366,5 +368,51 @@ func TestFollowOpenKeepsTransientErrorsRetryable(t *testing.T) {
 	changed.From = 2
 	if _, e = OpenFollower(ctx, s, changed); !errors.Is(e, ErrFollowIdentity) {
 		t.Fatalf("changed start: %v, want %v", e, ErrFollowIdentity)
+	}
+}
+
+// TestFollowCommitNeedsItsLease: a follow commits only while its session
+// still holds the dataset. When that session ends (a database restart, a
+// dropped connection), the server frees the lock and another collector may
+// take the dataset; the follow must not go on committing through the pool.
+func TestFollowCommitNeedsItsLease(t *testing.T) {
+	s, dsn := testStoreDSN(t)
+	ctx := context.Background()
+	_, c := newFollowRPC(t)
+	o := followOptions(t, c, "synthetic-follow-lease")
+	f, e := OpenFollower(ctx, s, o)
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer func() {
+		if f != nil {
+			f.Close()
+		}
+	}()
+	conn, e := pgx.Connect(ctx, dsn)
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer func() { _ = conn.Close(context.Background()) }()
+	var ended int
+	if e = conn.QueryRow(ctx, `SELECT count(pg_terminate_backend(pid)) FROM pg_locks
+		WHERE locktype='advisory' AND granted AND objsubid=1
+		AND classid::bigint=((hashtextextended('wbft-analyzer:range:'||current_schema()||':'||$1::bigint::text,0)>>32)&4294967295)
+		AND objid::bigint=(hashtextextended('wbft-analyzer:range:'||current_schema()||':'||$1::bigint::text,0)&4294967295)`,
+		f.Dataset.ID).Scan(&ended); e != nil || ended != 1 {
+		t.Fatalf("ending the lock session: %d, %v", ended, e)
+	}
+	if r, e := f.Step(ctx); !errors.Is(e, store.ErrFollowLease) {
+		t.Fatalf("step without the lease: %+v, %v; want %v", r, e, store.ErrFollowLease)
+	}
+	if cur, e := s.FollowCursor(ctx, f.Dataset.ID); e != nil || cur.Next != "1" {
+		t.Fatalf("cursor moved without the lease: %+v %v", cur, e)
+	}
+	f.Close()
+	if f, e = OpenFollower(ctx, s, o); e != nil {
+		t.Fatal("reopen:", e)
+	}
+	if r, e := f.Step(ctx); e != nil || r.Next != "2" {
+		t.Fatalf("step after reopening: %+v, %v", r, e)
 	}
 }
