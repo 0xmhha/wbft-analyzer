@@ -69,10 +69,10 @@ func waitBlocked(t *testing.T, s *Store, pid uint32) {
 	}
 }
 
-// TestSetAlertFirstInTurn: two first evaluations of a rule are recorded
+// TestEvaluateAlertFirstInTurn: two first evaluations of a rule are recorded
 // in turn. The second sees the state the first recorded as its state
 // before, so that one change, not two, is told to the webhook.
-func TestSetAlertFirstInTurn(t *testing.T) {
+func TestEvaluateAlertFirstInTurn(t *testing.T) {
 	s, _ := testStore(t)
 	ctx := context.Background()
 	id := alertRule(t, s)
@@ -88,7 +88,9 @@ func TestSetAlertFirstInTurn(t *testing.T) {
 	}
 	done := make(chan result, 1)
 	go func() {
-		before, err := s.SetAlert(ctx, id, "firing", 1, 0)
+		before, _, err := s.EvaluateAlert(ctx, AlertRule{ID: id, NetworkID: 1, Kind: "late_seal"}, func([]TrendPoint) (AlertValue, error) {
+			return AlertValue{State: "firing", Recent: 1}, nil
+		})
 		done <- result{before, err}
 	}()
 	waitBlocked(t, s, pid)

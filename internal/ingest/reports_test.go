@@ -18,6 +18,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/0xmhha/wbft-analyzer/internal/reports"
 	"github.com/0xmhha/wbft-analyzer/internal/store"
 	"github.com/jackc/pgx/v5"
 )
@@ -328,18 +329,7 @@ func TestRuleReplacedMeanwhile(t *testing.T) {
 		done <- result{res, err}
 	}()
 	// The load waits for the deleted rule; then the replacement commits.
-	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(10 * time.Millisecond) {
-		var n int
-		if err := conn.QueryRow(ctx, `SELECT count(*) FROM pg_stat_activity WHERE $1::int = ANY(pg_blocking_pids(pid))`, pid).Scan(&n); err != nil {
-			t.Fatal(err)
-		}
-		if n > 0 {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatal("the load does not wait for the deleted rule")
-		}
-	}
+	waitBlocked(t, conn, pid)
 	if err := tx.Commit(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -347,4 +337,101 @@ func TestRuleReplacedMeanwhile(t *testing.T) {
 	if got.err != nil || len(got.res) != 1 || got.res[0].Outcome != Added || len(got.res[0].Alerts) != 0 {
 		t.Fatalf("load: %+v %v; want the report added and the deleted rule skipped", got.res, got.err)
 	}
+}
+
+// waitBlocked waits until a backend waits for a lock of backend pid.
+func waitBlocked(t *testing.T, conn *pgx.Conn, pid uint32) {
+	t.Helper()
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		var n int
+		if err := conn.QueryRow(context.Background(), `SELECT count(*) FROM pg_stat_activity WHERE $1::int = ANY(pg_blocking_pids(pid))`,
+			pid).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		if n > 0 {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("nothing waits for the held row")
+		}
+	}
+}
+
+// TestEvaluationSeesStoredPoints: an evaluation that waits for another
+// one of the same rule reads the rule's points once it holds the rule, so
+// that a point stored meanwhile is in it and the state recorded last is
+// that of every point stored before it (an evaluation that read its
+// points before waiting overwrote a newer state with an older one).
+func TestEvaluationSeesStoredPoints(t *testing.T) {
+	s, dsn := testStoreDSN(t)
+	ctx := context.Background()
+	dir := t.TempDir()
+	r := &Reporter{Store: s}
+	load := func(i int, count int64) {
+		t.Helper()
+		if res, err := r.Files(ctx, []string{writeReport(t, dir, fmt.Sprintf("r%02d.json", i), onNetwork(i, count))}); err != nil || res[0].Outcome != Added {
+			t.Fatalf("report %d: %+v %v", i, res, err)
+		}
+	}
+	load(0, 2)
+	id, err := s.AddAlertRule(ctx, store.AlertRule{NetworkID: 1, Kind: "late_seal", Window: 1, Mode: "absolute", Threshold: 0.5})
+	if err != nil {
+		t.Fatal(err)
+	}
+	load(1, 2) // rate 0.02: resolved
+	// Another evaluation of the rule is under way.
+	conn, err := pgx.Connect(ctx, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = conn.Close(context.Background()) }()
+	tx, err := conn.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(context.Background()) }()
+	var pid uint32
+	if err := tx.QueryRow(ctx, `SELECT pg_backend_pid()`).Scan(&pid); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tx.Exec(ctx, `SELECT id FROM alert_rules WHERE id = $1 FOR UPDATE`, id); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() {
+		_, err := r.evaluate(ctx, 1)
+		done <- err
+	}()
+	waitBlocked(t, conn, pid)
+	// Meanwhile a report with rate 0.9 is stored.
+	rep, err := reports.Parse(readFile(t, writeReport(t, dir, "r02.json", onNetwork(2, 90))))
+	if err != nil {
+		t.Fatal(err)
+	}
+	row, err := toRow(rep)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if added, _, err := s.PutReport(ctx, row); err != nil || !added {
+		t.Fatalf("report 2: %v %v", added, err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	as, err := s.Alerts(ctx, nil)
+	if err != nil || len(as) != 1 || as[0].State != "firing" || as[0].Recent != 0.9 {
+		t.Fatalf("alerts %+v %v; want firing on the last point, 0.9", as, err)
+	}
+}
+
+func readFile(t *testing.T, name string) []byte {
+	t.Helper()
+	b, err := os.ReadFile(name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
 }
