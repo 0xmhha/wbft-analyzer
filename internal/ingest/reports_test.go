@@ -16,6 +16,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/0xmhha/wbft-analyzer/internal/store"
 	"github.com/jackc/pgx/v5"
@@ -228,5 +229,49 @@ func TestWebhookNoRedirect(t *testing.T) {
 	}
 	if err == nil || !strings.Contains(err.Error(), "307") {
 		t.Errorf("post: %v, want the redirect answer as the error", err)
+	}
+}
+
+// TestWebhookTime: the webhooks of one report are posted together within
+// one bound, so that receivers that do not answer hold the load of a
+// report for that bound and not for that bound times the number of rules.
+func TestWebhookTime(t *testing.T) {
+	t.Parallel()
+	s := testStore(t)
+	ctx := context.Background()
+	release := make(chan struct{})
+	hook := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, req *http.Request) {
+		select { // a receiver that does not answer
+		case <-release:
+		case <-req.Context().Done():
+		}
+	}))
+	defer hook.Close()
+	defer close(release)
+	r := &Reporter{Store: s}
+	dir := t.TempDir()
+	if res, err := r.Files(ctx, []string{writeReport(t, dir, "r00.json", onNetwork(0, 2))}); err != nil || res[0].Outcome != Added {
+		t.Fatalf("first report: %+v %v", res, err)
+	}
+	const rules = 3
+	for i := range rules {
+		if _, err := s.AddAlertRule(ctx, store.AlertRule{NetworkID: 1, Kind: "late_seal", Window: 1, Mode: "absolute",
+			Threshold: float64(i) / 1000, Webhook: fmt.Sprintf("%s/hook/%d", hook.URL, i)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	start := time.Now()
+	res, err := r.Files(ctx, []string{writeReport(t, dir, "r01.json", onNetwork(1, 2))})
+	took := time.Since(start)
+	if err != nil || len(res) != 1 || len(res[0].Alerts) != rules {
+		t.Fatalf("second report: %+v %v", res, err)
+	}
+	for _, a := range res[0].Alerts {
+		if a.WebhookError == "" {
+			t.Errorf("rule %d: delivered to a receiver that does not answer", a.Rule)
+		}
+	}
+	if limit := webhookTime + webhookTime/2; took > limit {
+		t.Errorf("the load took %s with %d receivers that do not answer, want at most %s", took.Round(time.Second), rules, limit)
 	}
 }

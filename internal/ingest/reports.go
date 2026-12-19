@@ -12,6 +12,7 @@ import (
 	"net/url"
 	"os"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/0xmhha/wbft-analyzer/internal/derive/trends"
@@ -195,13 +196,14 @@ func uintText(raw json.RawMessage) string {
 
 // evaluate applies the alert rules of a network to its trend points,
 // records their states and posts the webhook of each rule whose state
-// changed.
+// changed (deliver).
 func (r *Reporter) evaluate(ctx context.Context, networkID int64) ([]Alert, error) {
 	rules, err := r.Store.AlertRules(ctx, networkID)
 	if err != nil {
 		return nil, err
 	}
 	var out []Alert
+	var hooks []string // the webhook of out[i], "" for none
 	for _, rule := range rules {
 		series, err := r.Store.Series(ctx, networkID, rule.Kind, rule.Node)
 		if err != nil {
@@ -226,14 +228,43 @@ func (r *Reporter) evaluate(ctx context.Context, networkID int64) ([]Alert, erro
 		}
 		a := Alert{Rule: rule.ID, Network: networkID, Kind: rule.Kind, Node: rule.Node, Before: before, State: string(e.State),
 			Recent: e.Recent, Baseline: e.Baseline}
-		if rule.Webhook != "" {
-			if err := r.post(ctx, rule.Webhook, a); err != nil {
-				a.WebhookError = err.Error()
-			}
-		}
 		out = append(out, a)
+		hooks = append(hooks, rule.Webhook)
 	}
+	r.deliver(ctx, out, hooks)
 	return out, nil
+}
+
+// webhookTime bounds the webhook posts of one report: they run together,
+// and a post not answered within it fails. Receivers that do not answer
+// hold the load of a report (and its POST /v1/reports) this long at most,
+// whatever the number of rules.
+const webhookTime = 10 * time.Second
+
+// webhookPosts is the number of webhook posts of one report in flight at
+// once.
+const webhookPosts = 8
+
+// deliver posts each alert change to its webhook (hooks[i], "" for none),
+// all within webhookTime, and records the failures in the alerts.
+func (r *Reporter) deliver(ctx context.Context, alerts []Alert, hooks []string) {
+	ctx, cancel := context.WithTimeout(ctx, webhookTime)
+	defer cancel()
+	slots := make(chan struct{}, webhookPosts)
+	var wg sync.WaitGroup
+	for i := range alerts {
+		if hooks[i] == "" {
+			continue
+		}
+		wg.Go(func() {
+			slots <- struct{}{}
+			defer func() { <-slots }()
+			if err := r.post(ctx, hooks[i], alerts[i]); err != nil {
+				alerts[i].WebhookError = err.Error()
+			}
+		})
+	}
+	wg.Wait()
 }
 
 // post sends an alert change to a webhook as JSON. Its error names the
