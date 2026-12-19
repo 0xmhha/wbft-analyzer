@@ -39,6 +39,9 @@ type Follower struct {
 	Identity              store.NetworkKey
 	ProposerPolicyProfile string
 	release               func()
+	// src keeps the headers read, step after step: each step reads the new
+	// heights only, not again the epoch window before them.
+	src *headers.Source
 }
 type FollowResult struct {
 	DatasetID    int64  `json:"dataset_id"`
@@ -121,7 +124,7 @@ func OpenFollower(ctx context.Context, s *store.Store, o FollowOptions) (f *Foll
 		// A database error or a dataset still held elsewhere: retried.
 		return nil, e
 	}
-	return &Follower{Store: s, Options: o, Dataset: d, Address: address, Identity: store.NetworkKey{ChainID: cfg.ChainID.String(), GenesisHash: genesis}, ProposerPolicyProfile: profile, release: release}, nil
+	return &Follower{Store: s, Options: o, Dataset: d, Address: address, Identity: store.NetworkKey{ChainID: cfg.ChainID.String(), GenesisHash: genesis}, ProposerPolicyProfile: profile, release: release, src: src}, nil
 }
 func (f *Follower) Close() {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -166,7 +169,17 @@ func (f *Follower) Step(ctx context.Context) (res FollowResult, err error) {
 		return res, nil
 	}
 	to := min(index-1, from+min(uint64(99), ^uint64(0)-from))
-	src := &headers.Source{Context: ctx, RPC: f.Options.RPC}
+	// The genesis, the parent, the batch and the head are read again from
+	// the node at every step: they check its identity and the cursor. Only
+	// the headers before the parent (the epoch window) are kept.
+	src := f.src
+	src.Context, src.Err = ctx, nil
+	src.Forget(0, 0)
+	if from > 0 {
+		src.Forget(from-1, index)
+	} else {
+		src.Forget(0, index)
+	}
 	stage = "read_genesis"
 	g, e := src.Read(0)
 	if e != nil {

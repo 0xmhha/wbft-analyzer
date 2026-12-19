@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 
 	"github.com/0xmhha/wbft-analyzer/internal/source/rpc"
@@ -66,6 +67,18 @@ func (s *Source) Read(index uint64) (*types.Header, error) {
 	}
 	return s.cache[index], nil
 }
+
+// Forget drops the headers of indices from..to, so that the next read of
+// them asks the source again.
+func (s *Source) Forget(from, to uint64) {
+	for n := range s.cache {
+		if n >= from && n <= to {
+			delete(s.cache, n)
+		}
+	}
+	s.order = slices.DeleteFunc(s.order, func(n uint64) bool { return n >= from && n <= to })
+}
+
 func (s *Source) Prefetch(from, to uint64) error {
 	if to < from || to-from >= 100 {
 		return fmt.Errorf("header batch must contain 1..100 indices")
@@ -79,6 +92,17 @@ func (s *Source) Prefetch(from, to uint64) error {
 				break
 			}
 		}
+		return nil
+	}
+	// Headers already read are not read again: a caller that keeps the
+	// source (a follow, step after step) asks for windows that overlap.
+	for from < to && s.cache[from] != nil {
+		from++
+	}
+	for to > from && s.cache[to] != nil {
+		to--
+	}
+	if s.cache[from] != nil && from == to {
 		return nil
 	}
 	requests := make([]rpc.Request, 0, int(to-from)+1)

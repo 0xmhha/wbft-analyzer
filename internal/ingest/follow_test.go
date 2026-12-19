@@ -38,6 +38,7 @@ type followRPC struct {
 	checkedPolicy              bool
 	headers                    map[uint64]*types.Header
 	raw                        map[uint64]json.RawMessage
+	headerReads                int // eth_getBlockByNumber requests answered
 }
 
 func newFollowRPC(t *testing.T) (*followRPC, *rpc.Client) {
@@ -112,6 +113,7 @@ func (f *followRPC) serve(w http.ResponseWriter, r *http.Request) {
 		case "eth_blockNumber":
 			result = "0x" + strconv.FormatUint(f.head, 16)
 		case "eth_getBlockByNumber":
+			f.headerReads++
 			n, _ := strconv.ParseUint(strings.TrimPrefix(arg(0), "0x"), 16, 64)
 			result = f.raw[n]
 			if f.raw[n] == nil {
@@ -414,5 +416,46 @@ func TestFollowCommitNeedsItsLease(t *testing.T) {
 	}
 	if r, e := f.Step(ctx); e != nil || r.Next != "2" {
 		t.Fatalf("step after reopening: %+v, %v", r, e)
+	}
+}
+
+// TestFollowReadsEachHeaderOnce: a follow keeps the headers it has read
+// across steps. A step reads again the genesis, the parent and the head,
+// which check the node's identity and the cursor, and the batch, but not
+// the epoch window before the parent (two epochs, which on a network with
+// long epochs is tens of thousands of headers per step).
+func TestFollowReadsEachHeaderOnce(t *testing.T) {
+	s := testStore(t)
+	ctx := context.Background()
+	wire, c := newFollowRPC(t)
+	f, e := OpenFollower(ctx, s, followOptions(t, c, "synthetic-follow-reads"))
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer f.Close()
+	reads := func() int {
+		wire.mu.Lock()
+		defer wire.mu.Unlock()
+		n := wire.headerReads
+		wire.headerReads = 0
+		return n
+	}
+	if r, e := f.Step(ctx); e != nil || r.Headers != 1 {
+		t.Fatal(r, e)
+	}
+	t.Logf("first step: %d header reads", reads())
+	for head := uint64(3); head <= 4; head++ {
+		wire.mu.Lock()
+		wire.head = head
+		wire.mu.Unlock()
+		if r, e := f.Step(ctx); e != nil || r.Headers != 1 {
+			t.Fatal(r, e)
+		}
+		// The genesis, the parent, the head and the one-header batch.
+		if n := reads(); n > 4 {
+			t.Errorf("step to head %d: %d header reads, want 4 (genesis, parent, batch and head)", head, n)
+		} else {
+			t.Logf("step to head %d: %d header reads", head, n)
+		}
 	}
 }
