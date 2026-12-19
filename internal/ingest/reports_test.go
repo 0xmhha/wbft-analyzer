@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 
 	"github.com/0xmhha/wbft-analyzer/internal/store"
@@ -206,5 +207,26 @@ func TestWebhookErrorHidesURL(t *testing.T) {
 		if !strings.Contains(msg, base) {
 			t.Errorf("the error does not name the webhook origin %s: %s", base, msg)
 		}
+	}
+}
+
+// TestWebhookNoRedirect: a webhook that answers with a redirect is not
+// followed; the post fails and names the answer.
+func TestWebhookNoRedirect(t *testing.T) {
+	var hits atomic.Int32
+	target := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+		hits.Add(1)
+	}))
+	defer target.Close()
+	hook := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		http.Redirect(w, req, target.URL+"/elsewhere", http.StatusTemporaryRedirect)
+	}))
+	defer hook.Close()
+	err := (&Reporter{}).post(context.Background(), hook.URL+"/hook", Alert{Rule: 1, State: "firing"})
+	if n := hits.Load(); n != 0 {
+		t.Errorf("the redirect was followed: %d requests to its target", n)
+	}
+	if err == nil || !strings.Contains(err.Error(), "307") {
+		t.Errorf("post: %v, want the redirect answer as the error", err)
 	}
 }
