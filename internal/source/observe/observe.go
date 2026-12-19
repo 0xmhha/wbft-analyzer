@@ -77,6 +77,17 @@ type Snapshot struct {
 
 var label = regexp.MustCompile(`^[A-Za-z0-9_.@:+-]{1,128}$`)
 
+// improvementSource reports whether s is a source a WBFT node declares for an
+// enabled improvement: the node profile's defaults, an explicit node option,
+// an active chain rule or the execution layer.
+func improvementSource(s string) bool {
+	switch s {
+	case "profile", "node", "chain", "app":
+		return true
+	}
+	return false
+}
+
 // Range accepts canonical decimal full heights, including values above uint64.
 func Range(from, to string) (*big.Int, *big.Int, error) {
 	a, ok := number(from)
@@ -239,7 +250,7 @@ func Normalize(a Archive) (Snapshot, error) {
 				}
 			}
 			for _, x := range n.Improvements {
-				if !label.MatchString(x.Name) || (x.Source != "profile" && x.Source != "app" && x.Source != "chain") {
+				if !label.MatchString(x.Name) || !improvementSource(x.Source) {
 					return out, errors.New("invalid improvement metadata")
 				}
 			}
