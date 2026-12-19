@@ -21,7 +21,7 @@ func (s *journalSyncState) project(r *Record, rec journal.Record) error {
 	first := false
 	if b, ok := rec.Body.(*journal.SegmentRec); ok {
 		old, seen := s.versions[b.Run]
-		if b.Core.SyncTrace > journal.SyncTraceVersion || seen && old != b.Core.SyncTrace || seen && s.run != b.Run && (old != 0 || b.Core.SyncTrace != 0) {
+		if b.Core.SyncTrace > journal.SyncTraceGapVersion || seen && old != b.Core.SyncTrace || seen && s.run != b.Run && (old != 0 || b.Core.SyncTrace != 0) {
 			return errSyncSource
 		}
 		first = !seen
@@ -51,6 +51,10 @@ func (s *journalSyncState) project(r *Record, rec journal.Record) error {
 			r.ClockSource, r.Mono, r.Wall = "unavailable", nil, ""
 		}
 	case *journal.SyncRec:
+		// The gap fields exist only in the records of the gap version.
+		if version < journal.SyncTraceGapVersion && (b.Gap != 0 || b.GapKnown || b.Reason != "" || b.MinGap != 0 || b.MaxStallMs != 0) {
+			return errSyncSource
+		}
 		r.Type = "sync_control"
 		r.ClockSource = "recorded"
 		r.Mono = signed(int64(b.Mono))

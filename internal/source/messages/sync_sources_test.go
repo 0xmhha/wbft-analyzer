@@ -115,6 +115,7 @@ func TestSyncFramesRejectForgedClosedSourceBeforeEmission(t *testing.T) {
 		"duplicate operation":      func(rows []map[string]any) { rows[3]["sync_control"].(map[string]any)["operation"] = "1" },
 		"unknown control payload":  func(rows []map[string]any) { rows[1]["payload"] = strings.Repeat("discard-me", 30) },
 		"null required flag":       func(rows []map[string]any) { rows[1]["sync_control"].(map[string]any)["events_available"] = nil },
+		"future trace version":     func(rows []map[string]any) { rows[0]["sync_trace"].(map[string]any)["version"] = "3" },
 	} {
 		t.Run(name, func(t *testing.T) {
 			rows, _, err := readSyncFixture(t, mutatedSyncFixture(t, change), "frames")
@@ -122,6 +123,17 @@ func TestSyncFramesRejectForgedClosedSourceBeforeEmission(t *testing.T) {
 				t.Fatal("forged source emitted metadata", len(rows), err)
 			}
 		})
+	}
+}
+
+func TestSyncFramesReadTheGapVersionDeclaration(t *testing.T) {
+	dir := mutatedSyncFixture(t, func(rows []map[string]any) { rows[0]["sync_trace"].(map[string]any)["version"] = "2" })
+	rows, _, err := readSyncFixture(t, dir, "frames")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != 6 || rows[0].SyncTrace == nil || rows[0].SyncTrace.Version != "2" || rows[1].SyncControl == nil {
+		t.Fatal("gap version declaration changed", rows)
 	}
 }
 

@@ -16,7 +16,7 @@ export function matchesSyncSource(parent:Record,source:Record,kind:Focus) {
  const proof=parent.sync_evidence;
  const point=kind==="declaration"?proof?.declaration:proof?.request;
  if(!proof||typeof proof.complete!=="boolean"||!point||!point.seq||point.seq==="0"||point.ordinal<=0||source.input!==point.input||source.file!==point.file||source.ordinal!==point.ordinal||source.seq!==point.seq||source.node!==parent.node||source.run!==parent.run)return false;
- if(kind==="declaration")return ["segment","scheduler_trace","cache_trace","sync_trace"].includes(source.type)&&source.sync_trace?.version==="1"&&source.sync_trace.event_cursor==="next_sequence"&&typeof source.sync_trace.complete==="boolean"&&source.sync_trace.complete===proof.complete;
+ if(kind==="declaration")return ["segment","scheduler_trace","cache_trace","sync_trace"].includes(source.type)&&(source.sync_trace?.version==="1"||source.sync_trace?.version==="2")&&source.sync_trace.event_cursor==="next_sequence"&&typeof source.sync_trace.complete==="boolean"&&source.sync_trace.complete===proof.complete;
  const control=parent.sync_control,original=source.sync_control,ref=control?.request_source;
  return proof.complete&&control?.stage==="processed"&&control.request!=="0"&&typeof control.syncing==="boolean"&&typeof control.success==="boolean"&&ref?.source_available===true&&source.type==="sync_control"&&original?.stage==="requested"&&original.request===control.request&&original.syncing===control.syncing&&original.success===control.success&&source.seq===ref.source_seq&&source.journal_position?.segment===ref.source_segment&&source.journal_position?.offset===ref.source_offset;
 }

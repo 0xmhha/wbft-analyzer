@@ -2032,8 +2032,11 @@ Log normalization version 2 discloses duplicate context fields on records outsid
 
 ### Recorded application sync controls
 
-Message normalization version 14 reads WBFT sync trace version 1 from raw
-journals and R01 exports. Submitted notifications and actual node handling keep
+Message normalization version 14 reads WBFT sync trace versions 1 and 2 from
+raw journals and R01 exports. Version 2 is declared by a node that pauses its
+core during a resynchronisation; its sync records may carry the reported gap
+and the reason and limits of a pause. These fields are not retained, and a
+version 1 journal that carries them is refused. Submitted notifications and actual node handling keep
 separate request/processing identities, original order and exact decimal
 counters. Repeated handling and superseded notifications remain visible. A
 snapshot declaration can share one source row with scheduler/cache metadata.
