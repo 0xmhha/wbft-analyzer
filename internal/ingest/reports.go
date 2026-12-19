@@ -57,7 +57,8 @@ type Alert struct {
 // Reporter loads inspector reports.
 type Reporter struct {
 	Store *store.Store
-	// HTTP posts the webhooks; nil uses a client with a 10 s timeout.
+	// HTTP posts the webhooks; nil uses a client with a 10 s timeout that
+	// follows no redirect.
 	HTTP *http.Client
 }
 
@@ -242,7 +243,11 @@ func (r *Reporter) evaluate(ctx context.Context, networkID int64) ([]Alert, erro
 func (r *Reporter) post(ctx context.Context, webhook string, a Alert) error {
 	c := r.HTTP
 	if c == nil {
-		c = &http.Client{Timeout: 10 * time.Second}
+		// A redirect is the answer: following it would post the alert to
+		// a destination the rule does not name.
+		c = &http.Client{Timeout: 10 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error {
+			return http.ErrUseLastResponse
+		}}
 	}
 	body, err := json.Marshal(a)
 	if err != nil {
