@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/0xmhha/wbft-analyzer/internal/ingest"
 	"github.com/0xmhha/wbft-analyzer/internal/store"
 )
 
@@ -18,7 +19,7 @@ func TestDatasetDeletionScopeConfirmationAndDurableResult(t *testing.T) {
 		t.Fatal(e)
 	}
 	release()
-	c := client{t, (&Server{Store: s}).Handler()}
+	c := client{t, (&Server{Store: s, Reporter: &ingest.Reporter{Store: s}}).Handler()}
 	path := fmt.Sprintf("/v1/networks/%d/datasets/%d", d.NetworkID, d.ID)
 	var info store.DatasetInputStorage
 	if c.do("GET", path+"/input-storage", nil, &info) != 200 || info.State != "empty" {
