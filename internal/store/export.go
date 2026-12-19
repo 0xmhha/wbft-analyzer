@@ -107,12 +107,27 @@ const exportClosureSQL = `WITH RECURSIVE edges(a,b) AS (
 ), ids(id) AS (SELECT $1::bigint UNION SELECT e.b FROM edges e JOIN ids ON e.a=ids.id)
 SELECT id FROM ids ORDER BY id`
 
+// exportFencedSQL is the part of a closure ($1) that an export locks: every
+// dataset but the children of a follow in the closure (the header and
+// observation captures its batches reference). A follow that is itself a
+// child keeps its children locked.
+const exportFencedSQL = `WITH ids(id) AS (SELECT unnest($1::bigint[])),
+parents(id) AS (SELECT DISTINCT f.dataset_id FROM follow_batches f JOIN ids ON ids.id=f.dataset_id
+ WHERE NOT EXISTS(SELECT 1 FROM follow_batches g WHERE g.headers_dataset=f.dataset_id OR g.observations_dataset=f.dataset_id)),
+children(id) AS (SELECT f.headers_dataset FROM follow_batches f JOIN parents p ON p.id=f.dataset_id
+ UNION SELECT f.observations_dataset FROM follow_batches f JOIN parents p ON p.id=f.dataset_id)
+SELECT id FROM ids EXCEPT SELECT id FROM children ORDER BY id`
+
+// exportLockLimit bounds the datasets an export locks: one advisory lock
+// each, all held by one session, from the server's shared lock table.
+var exportLockLimit = 10000
+
 type exportQuery interface {
 	Query(context.Context, string, ...any) (pgx.Rows, error)
 }
 
-func exportClosure(ctx context.Context, q exportQuery, id int64) ([]int64, error) {
-	rows, err := q.Query(ctx, exportClosureSQL, id)
+func exportIDs(ctx context.Context, q exportQuery, sql string, arg any) ([]int64, error) {
+	rows, err := q.Query(ctx, sql, arg)
 	if err != nil {
 		return nil, err
 	}
@@ -124,11 +139,23 @@ func exportClosure(ctx context.Context, q exportQuery, id int64) ([]int64, error
 			return nil, err
 		}
 		ids = append(ids, id)
-		if len(ids) > 10000 {
-			return nil, errors.New("export: dependency closure exceeds 10000 datasets")
-		}
 	}
 	return ids, rows.Err()
+}
+
+// exportClosure returns a dataset and every dataset it depends on.
+func exportClosure(ctx context.Context, q exportQuery, id int64) ([]int64, error) {
+	return exportIDs(ctx, q, exportClosureSQL, id)
+}
+
+// exportFenced returns the datasets of a closure that an export locks
+// (exportFencedSQL), at most exportLockLimit of them.
+func exportFenced(ctx context.Context, q exportQuery, ids []int64) ([]int64, error) {
+	fenced, err := exportIDs(ctx, q, exportFencedSQL, ids)
+	if err == nil && len(fenced) > exportLockLimit {
+		err = fmt.Errorf("export: the dependency closure has more than %d datasets to lock", exportLockLimit)
+	}
+	return fenced, err
 }
 
 // ExportDataset writes a new private directory and commits manifest.json last.
@@ -136,6 +163,18 @@ func exportClosure(ctx context.Context, q exportQuery, id int64) ([]int64, error
 // incomplete. Refusal and cancellation remove only files created by this call.
 // All selected datasets and required dependencies are fenced against import,
 // replay and deletion while a repeatable-read snapshot and retained files copy.
+//
+// Each is fenced by its lock, except the children of a follow in the closure
+// (exportFencedSQL), which a long follow has by the hundred thousand: the
+// follow's lock fences them. While the export holds it, no batch of the
+// follow commits (CommitFollow runs on the session holding the follow), and
+// the batches, which go only with the follow, keep every child referenced:
+// ON DELETE RESTRICT, and DeleteDataset refuses a referenced dataset before it
+// touches its files. A child's rows and retained files therefore stay. Other
+// writes to a child (an import under its own lock, a replay's new runs)
+// commit after the snapshot and are not read; a child importing or with a job
+// running when the snapshot is taken is busy, as any dataset is. Closure and
+// fenced set are read again in the snapshot and must not have changed.
 func (s *Store) ExportDataset(ctx context.Context, name, out, target string) (ExportManifest, error) {
 	var m ExportManifest
 	if name == "" || out == "" || (target != "public" && target != "private") {
@@ -152,6 +191,10 @@ func (s *Store) ExportDataset(ctx context.Context, name, out, target string) (Ex
 	if err != nil {
 		return m, err
 	}
+	fenced, err := exportFenced(ctx, s.pool, ids)
+	if err != nil {
+		return m, err
+	}
 	conn, err := pgx.ConnectConfig(ctx, s.pool.Config().ConnConfig.Copy())
 	if err != nil {
 		return m, err
@@ -162,7 +205,7 @@ func (s *Store) ExportDataset(ctx context.Context, name, out, target string) (Ex
 		_ = conn.Close(c)
 	}()
 	var locked bool
-	if err = conn.QueryRow(ctx, `SELECT bool_and(pg_try_advisory_lock(hashtextextended('wbft-analyzer:range:'||current_schema()||':'||id::text,0))) FROM unnest($1::bigint[]) AS id`, ids).Scan(&locked); err != nil {
+	if err = conn.QueryRow(ctx, `SELECT bool_and(pg_try_advisory_lock(hashtextextended('wbft-analyzer:range:'||current_schema()||':'||id::text,0))) FROM unnest($1::bigint[]) AS id`, fenced).Scan(&locked); err != nil {
 		return m, err
 	}
 	if !locked {
@@ -180,6 +223,12 @@ func (s *Store) ExportDataset(ctx context.Context, name, out, target string) (Ex
 			return e
 		}
 		if !slices.Equal(ids, again) {
+			return ErrDatasetBusy
+		}
+		if again, e = exportFenced(ctx, tx, ids); e != nil {
+			return e
+		}
+		if !slices.Equal(fenced, again) {
 			return ErrDatasetBusy
 		}
 		m = ExportManifest{Schema: "wbft-analyzer-dataset/1", Dataset: id, Datasets: ids, Visibility: "public", Target: target, Tables: []ExportFile{}, Objects: []ExportFile{}, Excluded: slices.Clone(exportExcluded)}
