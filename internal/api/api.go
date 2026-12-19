@@ -423,20 +423,36 @@ type TrendPointList struct {
 // Threshold (absolute) or above Threshold times the median of the Baseline
 // points before them (relative). Webhook, if set, is told of state
 // changes.
+//
+// The webhook is written, never read back: its path and query often carry
+// the receiver's secret. Answers leave Webhook out and give WebhookOrigin,
+// its scheme and host. In a PUT body, a rule without Webhook keeps the
+// webhook of the stored rule its ID names (none for another ID), so that
+// rules read and put back keep their webhooks; "" removes it.
 type AlertRule struct {
-	ID        int64   `json:"id,omitempty"`
-	Kind      string  `json:"kind"`
-	Node      string  `json:"node"`
-	Window    int     `json:"window"`
-	Baseline  int     `json:"baseline"`
-	Mode      string  `json:"mode" enum:"absolute,relative"`
-	Threshold float64 `json:"threshold"`
-	Webhook   string  `json:"webhook"`
+	ID            int64   `json:"id,omitempty"`
+	Kind          string  `json:"kind"`
+	Node          string  `json:"node"`
+	Window        int     `json:"window"`
+	Baseline      int     `json:"baseline"`
+	Mode          string  `json:"mode" enum:"absolute,relative"`
+	Threshold     float64 `json:"threshold"`
+	Webhook       *string `json:"webhook,omitempty" nullable:"false"`
+	WebhookOrigin string  `json:"webhook_origin,omitempty"`
 }
 
 func toAlertRule(a store.AlertRule) AlertRule {
 	return AlertRule{ID: a.ID, Kind: a.Kind, Node: a.Node, Window: a.Window, Baseline: a.Baseline, Mode: a.Mode,
-		Threshold: a.Threshold, Webhook: a.Webhook}
+		Threshold: a.Threshold, WebhookOrigin: webhookOrigin(a.Webhook)}
+}
+
+// webhookOrigin is the scheme and host of a webhook URL, "" for none.
+func webhookOrigin(webhook string) string {
+	u, err := url.Parse(webhook)
+	if webhook == "" || err != nil {
+		return ""
+	}
+	return u.Scheme + "://" + u.Host
 }
 
 func (s *Server) alertRules(w http.ResponseWriter, r *http.Request) {
@@ -461,8 +477,9 @@ func writeRules(w http.ResponseWriter, rs []store.AlertRule) {
 }
 
 // putAlertRules replaces the rules of a network with {"rules": [...]}. A
-// rule equal to a stored one keeps its ID and alert state; the IDs in the
-// body are ignored.
+// rule equal to a stored one keeps its ID and alert state. The IDs in the
+// body only name the stored rule whose webhook a rule without one keeps
+// (AlertRule).
 func (s *Server) putAlertRules(w http.ResponseWriter, r *http.Request) {
 	n, ok := s.lookupNetwork(w, r)
 	if !ok {
@@ -475,6 +492,15 @@ func (s *Server) putAlertRules(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, `the body is {"rules": [...]}`)
 		return
 	}
+	have, err := s.Store.AlertRules(r.Context(), n.ID)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	stored := make(map[int64]string, len(have))
+	for _, h := range have {
+		stored[h.ID] = h.Webhook
+	}
 	rules := make([]store.AlertRule, len(body.Rules))
 	for i, a := range body.Rules {
 		tr := trends.Rule{Kind: a.Kind, Node: a.Node, Window: a.Window, Baseline: a.Baseline, Mode: trends.Mode(a.Mode), Threshold: a.Threshold}
@@ -486,12 +512,16 @@ func (s *Server) putAlertRules(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusBadRequest, fmt.Sprintf("rules[%d]: the baseline is negative", i))
 			return
 		}
-		if err := checkWebhook(a.Webhook); err != nil {
-			writeError(w, http.StatusBadRequest, fmt.Sprintf("rules[%d]: %v", i, err))
-			return
+		webhook := stored[a.ID] // "" for no ID or another one
+		if a.Webhook != nil {
+			webhook = *a.Webhook
+			if err := checkWebhook(webhook); err != nil {
+				writeError(w, http.StatusBadRequest, fmt.Sprintf("rules[%d]: %v", i, err))
+				return
+			}
 		}
 		rules[i] = store.AlertRule{Kind: a.Kind, Node: a.Node, Window: a.Window, Baseline: a.Baseline, Mode: a.Mode,
-			Threshold: a.Threshold, Webhook: a.Webhook}
+			Threshold: a.Threshold, Webhook: webhook}
 	}
 	rs, err := s.Store.ReplaceAlertRules(r.Context(), n.ID, rules)
 	if err != nil {

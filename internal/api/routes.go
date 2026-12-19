@@ -156,7 +156,7 @@ var routes = []route{
 	{method: "GET", path: "/v1/networks/{net}/alert-rules", id: "listAlertRules", summary: "The alert rules of a network.",
 		params: []param{netPath}, answers: map[int]any{200: AlertRuleList{}}, handle: (*Server).alertRules},
 	{method: "PUT", path: "/v1/networks/{net}/alert-rules", id: "replaceAlertRules",
-		summary: "Replace the alert rules of a network; a rule equal to a stored one keeps its ID and state, IDs in the body are ignored.",
+		summary: "Replace the alert rules of a network; a rule equal to a stored one keeps its ID and state, and a rule without webhook keeps that of the stored rule its ID names. Answers give a webhook's origin only.",
 		params:  []param{netPath}, body: AlertRuleList{}, answers: map[int]any{200: AlertRuleList{}}, handle: (*Server).putAlertRules},
 	{method: "GET", path: "/v1/alerts", id: "listAlerts", summary: "The states of the evaluated alert rules.",
 		params: []param{netQuery}, answers: map[int]any{200: AlertList{}}, handle: (*Server).alerts},

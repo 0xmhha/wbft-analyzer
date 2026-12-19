@@ -255,7 +255,8 @@ func TestCheck(t *testing.T) {
 	for body, ok := range map[string]bool{
 		good: true,
 		`{"kind": "k", "node": "", "window": 1, "baseline": 0, "mode": "absolute", "threshold": 1, "webhook": ""}`:         true,
-		`{"kind": "k", "node": "", "window": 1, "baseline": 0, "mode": "absolute", "threshold": 1}`:                        false,
+		`{"kind": "k", "node": "", "window": 1, "baseline": 0, "mode": "absolute", "threshold": 1}`:                        true,
+		`{"kind": "k", "node": "", "window": 1, "baseline": 0, "mode": "absolute", "webhook": ""}`:                         false,
 		`{"kind": "k", "node": "", "window": 1, "baseline": 0, "mode": "absolute", "threshold": 1, "webhook": "", "x": 1}`: false,
 		`{"kind": "k", "node": "", "window": 1.5, "baseline": 0, "mode": "absolute", "threshold": 1, "webhook": ""}`:       false,
 		`{"kind": "k", "node": "", "window": 1, "baseline": 0, "mode": "sometimes", "threshold": 1, "webhook": ""}`:        false,
