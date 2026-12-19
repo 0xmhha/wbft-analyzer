@@ -371,13 +371,18 @@ func (s *Store) AlertRules(ctx context.Context, networkID int64) ([]AlertRule, e
 // ("" for a rule never evaluated); the change time moves only when the
 // state changes. Evaluations of a rule are recorded in turn: each holds
 // the rule's row, which exists before the rule's first state does, so
-// that two first evaluations do not both see no state before.
+// that two first evaluations do not both see no state before. A rule
+// deleted meanwhile (its network's rules replaced) is ErrNotFound.
 func (s *Store) SetAlert(ctx context.Context, ruleID int64, state string, recent, baseline float64) (before string, err error) {
 	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		if _, err := tx.Exec(ctx, `SELECT id FROM alert_rules WHERE id = $1 FOR UPDATE`, ruleID); err != nil {
+		held, err := tx.Exec(ctx, `SELECT id FROM alert_rules WHERE id = $1 FOR UPDATE`, ruleID)
+		if err != nil {
 			return err
 		}
-		err := tx.QueryRow(ctx, `SELECT state FROM alerts WHERE rule_id = $1`, ruleID).Scan(&before)
+		if held.RowsAffected() == 0 {
+			return ErrNotFound
+		}
+		err = tx.QueryRow(ctx, `SELECT state FROM alerts WHERE rule_id = $1`, ruleID).Scan(&before)
 		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 			return err
 		}
@@ -387,6 +392,9 @@ func (s *Store) SetAlert(ctx context.Context, ruleID int64, state string, recent
 			ruleID, state, recent, baseline)
 		return err
 	})
+	if errors.Is(err, ErrNotFound) {
+		return "", err
+	}
 	if err != nil {
 		return "", fmt.Errorf("store: %w", err)
 	}

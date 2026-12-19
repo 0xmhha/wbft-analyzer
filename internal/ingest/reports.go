@@ -238,6 +238,9 @@ func (r *Reporter) evaluate(ctx context.Context, networkID int64) ([]Alert, erro
 			return nil, fmt.Errorf("ingest: rule %d: %w", rule.ID, err)
 		}
 		before, err := r.Store.SetAlert(ctx, rule.ID, string(e.State), e.Recent, e.Baseline)
+		if errors.Is(err, store.ErrNotFound) {
+			continue // the network's rules were replaced meanwhile
+		}
 		if err != nil {
 			return nil, err
 		}
