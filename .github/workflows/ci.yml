@@ -32,8 +32,25 @@ jobs:
           --health-interval 2s
           --health-timeout 5s
           --health-retries 20
+      # A server with a small lock table, on which a follow deleted with
+      # its children has more children than the lock table holds.
+      postgres-small-locks:
+        image: postgres:16
+        env:
+          POSTGRES_USER: analyzer
+          POSTGRES_PASSWORD: analyzer
+          POSTGRES_DB: analyzer
+          POSTGRES_INITDB_ARGS: -c max_locks_per_transaction=10
+        ports:
+          - 5433:5432
+        options: >-
+          --health-cmd "pg_isready -U analyzer"
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 20
     env:
       WBFT_ANALYZER_TEST_DSN: postgres://analyzer:analyzer@localhost:5432/analyzer?sslmode=disable
+      WBFT_ANALYZER_TEST_SMALL_LOCKS_DSN: postgres://analyzer:analyzer@localhost:5433/analyzer?sslmode=disable
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5

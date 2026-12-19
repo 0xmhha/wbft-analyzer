@@ -1202,11 +1202,18 @@ interrupted cleanup remains `deleting` and retries with the same name. The
 A follow dataset with child datasets (the header and observation captures of
 its batches) is not deleted alone, which would leave them behind:
 `--with-children` (`"with_children": true`) deletes it with them. Each child is
-fenced and checked as a dataset deleted alone, and their rows go in one
-transaction with the follow's. The children's locks are held on one session, so
-a follow with more children than the server's lock table holds
-(`max_locks_per_transaction` × `max_connections`) cannot be deleted this way;
-nothing is deleted then.
+fenced and checked as a dataset deleted alone. The children go by batches of
+1,000: one transaction takes the locks of a batch, commits its deletion intents
+(the follow's with the first batch) and releases the locks at commit. Then,
+holding the follow's lock, the owned files are cleaned and the rows removed in
+transactions of at most 1,000 children, the follow's last. A follow with at most
+1,000 children that cannot be deleted is refused with nothing recorded. With
+more, a later batch refused because a child is in use (an import, a replay or an
+input adoption) or has inputs to adopt leaves the follow and the earlier batches
+marked for deletion: imports and replays of them are refused as being deleted,
+and they keep their rows and files until the deletion is run again with
+`--with-children`, which resumes where it stopped. A child that another follow
+references refuses the deletion before any batch.
 A report's dataset takes its trend points with it, so after a deletion the
 network's alert rules are evaluated again, as after a report load: a rule whose
 state changes has its webhook told. `dataset delete` takes `--webhook-allow` as
