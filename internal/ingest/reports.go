@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"os"
 	"strings"
@@ -58,9 +59,26 @@ type Alert struct {
 // Reporter loads inspector reports.
 type Reporter struct {
 	Store *store.Store
-	// HTTP posts the webhooks; nil uses a client with a 10 s timeout that
-	// follows no redirect.
+	// WebhookAllow lists the networks beside public addresses that the
+	// default client posts webhooks to: the operator's leave for a
+	// receiver on a private network or on this machine.
+	WebhookAllow []netip.Prefix
+	// HTTP posts the webhooks in place of the default client and its
+	// checks (tests). The default client has a 10 s timeout, follows no
+	// redirect and connects to public addresses and WebhookAllow only.
 	HTTP *http.Client
+
+	once   sync.Once
+	client *http.Client
+}
+
+// webhooks is the client that posts the webhooks.
+func (r *Reporter) webhooks() *http.Client {
+	if r.HTTP != nil {
+		return r.HTTP
+	}
+	r.once.Do(func() { r.client = webhookClient(r.WebhookAllow) })
+	return r.client
 }
 
 // Files loads report files in order. A file that is not a report, or that
@@ -272,14 +290,6 @@ func (r *Reporter) deliver(ctx context.Context, alerts []Alert, hooks []string) 
 // carry its secret, and the error reaches the API answer and the command
 // output.
 func (r *Reporter) post(ctx context.Context, webhook string, a Alert) error {
-	c := r.HTTP
-	if c == nil {
-		// A redirect is the answer: following it would post the alert to
-		// a destination the rule does not name.
-		c = &http.Client{Timeout: 10 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error {
-			return http.ErrUseLastResponse
-		}}
-	}
 	body, err := json.Marshal(a)
 	if err != nil {
 		return err
@@ -293,7 +303,7 @@ func (r *Reporter) post(ctx context.Context, webhook string, a Alert) error {
 		return webhookError(u, err)
 	}
 	req.Header.Set("Content-Type", "application/json")
-	resp, err := c.Do(req)
+	resp, err := r.webhooks().Do(req)
 	if err != nil {
 		return webhookError(u, err)
 	}

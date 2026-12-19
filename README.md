@@ -35,7 +35,11 @@ Built so far:
 - `wbft-analyzer ingest reports --db DSN FILE ...` loads inspector reports:
   the public-build checks, one copy per file, and the observation rates of
   each report added to the trends of its network, with the network's alert
-  rules evaluated and their webhooks told of state changes.
+  rules evaluated and their webhooks told of state changes. Webhooks are
+  posted to public addresses only, directly (not through an HTTP proxy of
+  the environment) and without following redirects; `--webhook-allow
+  10.20.0.0/16,127.0.0.1` names the networks beside them that a receiver
+  may be on. `serve` takes the same option.
 - `wbft-analyzer ingest range --db DSN --rpc URL --config CONFIG.json
   --from N --to M --name DATASET --node NODE` imports a bounded header
   range and its child. Use `--blocks DIR` instead of `--rpc` for
