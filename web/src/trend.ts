@@ -41,3 +41,13 @@ export function plot(points: Schemas["TrendPoint"][], rules: Schemas["AlertRule"
     yTicks: y.ticks(4).map((v) => ({ y: y(v), label: String(v) })),
   };
 }
+
+/**
+ * The window of report times the view asks for: the earliest and the latest finish time. They are
+ * compared as times (the API compares them so), not as text; a time that does not parse is left out.
+ */
+export function reportWindow(times: string[]): { from?: string; to?: string } {
+  const timed = times.map((at) => ({ at, t: Date.parse(at) })).filter((x) => !Number.isNaN(x.t));
+  timed.sort((a, b) => a.t - b.t);
+  return { from: timed[0]?.at, to: timed[timed.length - 1]?.at };
+}

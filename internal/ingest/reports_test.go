@@ -427,6 +427,36 @@ func TestEvaluationSeesStoredPoints(t *testing.T) {
 	}
 }
 
+// TestAlertsInTimeOrder: an absolute rule over the last point fires on the
+// later of two reports in one second, though its time sorts first as text
+// ("00.5Z" < "00Z").
+func TestAlertsInTimeOrder(t *testing.T) {
+	s := testStore(t)
+	ctx := context.Background()
+	dir := t.TempDir()
+	r := &Reporter{Store: s}
+	load := func(i int, count int64, at string) {
+		t.Helper()
+		f := onNetwork(i, count)
+		name := writeReport(t, dir, fmt.Sprintf("r%02d.json", i), func(m map[string]any) {
+			f(m)
+			m["run"].(map[string]any)["finished_at"] = at
+		})
+		if res, err := r.Files(ctx, []string{name}); err != nil || res[0].Outcome != Added {
+			t.Fatalf("report %d: %+v %v", i, res, err)
+		}
+	}
+	load(0, 2, "2026-10-12T00:00:00Z") // rate 0.02
+	if _, err := s.AddAlertRule(ctx, store.AlertRule{NetworkID: 1, Kind: "late_seal", Window: 1, Mode: "absolute", Threshold: 0.5}); err != nil {
+		t.Fatal(err)
+	}
+	load(1, 90, "2026-10-12T00:00:00.5Z") // rate 0.9, half a second later
+	as, err := s.Alerts(ctx, nil)
+	if err != nil || len(as) != 1 || as[0].State != "firing" || as[0].Recent != 0.9 {
+		t.Fatalf("alerts %+v %v; want firing on the later report, 0.9", as, err)
+	}
+}
+
 func readFile(t *testing.T, name string) []byte {
 	t.Helper()
 	b, err := os.ReadFile(name)

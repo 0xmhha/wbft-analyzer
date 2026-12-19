@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { get, type Schemas } from "../api/client";
-import { margin, plot } from "../trend";
+import { margin, plot, reportWindow } from "../trend";
 import { Labelled, Pending, useLoad } from "../ui";
 import { alertStates } from "../visual";
 
@@ -19,8 +19,7 @@ export function Trends({ net, onAuth }: { net: number; onAuth: () => void }) {
         a.observations.forEach((o) => kinds.add(o.kind));
       }),
     );
-    const times = reports.map((r) => r.finished_at).sort();
-    return { kinds: [...kinds].sort(), from: times[0], to: times[times.length - 1] };
+    return { kinds: [...kinds].sort(), ...reportWindow(reports.map((r) => r.finished_at)) };
   }, [net]);
   const [picked, setKind] = useState<string>();
   const kind = picked ?? (base.state === "done" ? base.data.kinds[0] : undefined);

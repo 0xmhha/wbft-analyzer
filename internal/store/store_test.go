@@ -67,10 +67,10 @@ func TestMigrate(t *testing.T) {
 	s, _ := testStore(t)
 	ctx := context.Background()
 	v, err := s.Migrate(ctx)
-	if err != nil || v != 36 {
+	if err != nil || v != 37 {
 		t.Fatalf("migrate: version %d, %v", v, err)
 	}
-	if v, err := s.Migrate(ctx); err != nil || v != 36 {
+	if v, err := s.Migrate(ctx); err != nil || v != 37 {
 		t.Fatalf("migrate again: version %d, %v", v, err)
 	}
 }
