@@ -1968,7 +1968,10 @@ archival, not a replacement for `pg_dump` or an automatic database import.
 
 Imports, queued/running experiments, deletion and storage adoption prevent
 export. All dependencies are locked while a repeatable-read snapshot is
-copied. A new schema table without an explicit export ownership rule also
+copied, except the children of a follow (the captures of its batches, two
+per batch): the follow's lock fences them, since its batches keep them
+referenced and cannot change while it is held. At most 10000 datasets are
+locked. A new schema table without an explicit export ownership rule also
 refuses export. Existing output directories are never replaced. Files have
 mode 0600 inside a 0700 directory; `manifest.json` is committed last and
 lists each table/object's digest, size, scope and deliberate exclusions.
