@@ -183,8 +183,11 @@ func runFollow(args []string, stdout, stderr io.Writer) int {
 				detail = "participation gap or changing summary; cursor retained"
 			}
 			if u.fatal {
+				// The run has failed: stop every source now rather than
+				// let the others run out the duration.
 				detail = "source identity or stored cursor conflict; stopped"
 				code = exitDataErr
+				cancel()
 			}
 			diagnostic := ingest.FollowFailure(u.err)
 			if diagnostic.Stage != "" {

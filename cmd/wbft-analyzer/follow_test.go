@@ -5,12 +5,14 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"os"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 )
@@ -79,5 +81,57 @@ func TestFollowExitsUnavailableWhileSourceDown(t *testing.T) {
 		if code != exitUnavailable || !strings.Contains(stderr.String(), "down had not recovered") {
 			t.Fatalf("HTTP %d: exit %d, want %d (a source had not recovered); stderr %q", status, code, exitUnavailable, stderr.String())
 		}
+	}
+}
+
+// foreignChain answers the genesis header of the public samples and a chain
+// ID other than that of the follow's configuration: an identity conflict.
+func foreignChain(t *testing.T) *httptest.Server {
+	t.Helper()
+	genesis, err := os.ReadFile("../../internal/source/headers/testdata/0.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var requests []struct {
+			ID     int    `json:"id"`
+			Method string `json:"method"`
+		}
+		if json.NewDecoder(r.Body).Decode(&requests) != nil {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		replies := []map[string]any{}
+		for _, q := range requests {
+			var result any = "0x1"
+			if q.Method == "eth_getBlockByNumber" {
+				result = json.RawMessage(genesis)
+			}
+			replies = append(replies, map[string]any{"jsonrpc": "2.0", "id": q.ID, "result": result})
+		}
+		_ = json.NewEncoder(w).Encode(replies)
+	}))
+}
+
+// TestFollowStopsOnConflict: a source with an identity conflict stops the
+// whole follow, not only itself, so that a run that has failed does not go
+// on for its whole duration with the other sources.
+func TestFollowStopsOnConflict(t *testing.T) {
+	dsn := followDSN(t)
+	foreign := foreignChain(t)
+	defer foreign.Close()
+	down := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusServiceUnavailable) }))
+	defer down.Close()
+	args := []string{"--db", dsn, "--name", "synthetic-follow", "--config", "../../internal/source/headers/testdata/config.json",
+		"--from", "1", "--rpc", foreign.URL, "--node", "foreign", "--rpc", down.URL, "--node", "down", "--poll", "100ms", "--duration", "20s"}
+	var out, stderr bytes.Buffer
+	start := time.Now()
+	code := runFollow(args, &out, &stderr)
+	took := time.Since(start)
+	if code != exitDataErr || !strings.Contains(stderr.String(), "follow foreign: source identity or stored cursor conflict; stopped") {
+		t.Fatalf("exit %d, want %d; stderr %q", code, exitDataErr, stderr.String())
+	}
+	if took > 10*time.Second {
+		t.Fatalf("the follow ran %s after the conflict, want it stopped at once", took.Round(time.Second))
 	}
 }
