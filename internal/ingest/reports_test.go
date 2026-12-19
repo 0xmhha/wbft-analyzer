@@ -12,6 +12,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 
@@ -178,5 +179,32 @@ func TestAlerts(t *testing.T) {
 	defer mu.Unlock()
 	if len(got) != 3 || got[1].State != "firing" || got[1].Kind != "late_seal" || got[1].Recent != 0.05 || got[2].State != "resolved" {
 		t.Fatalf("webhook calls %+v", got)
+	}
+}
+
+// TestWebhookErrorHidesURL: a webhook URL often carries its secret in the
+// path or query, and the error of a failed post reaches the API answer and
+// the command output: it names the webhook by its origin only.
+func TestWebhookErrorHidesURL(t *testing.T) {
+	refused := httptest.NewServer(http.NotFoundHandler())
+	refused.Close() // nothing listens there any more
+	failing := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusInternalServerError)
+	}))
+	defer failing.Close()
+	r := &Reporter{}
+	for _, base := range []string{refused.URL, failing.URL} {
+		hook := base + "/services/path-secret?token=query-secret"
+		err := r.post(context.Background(), hook, Alert{Rule: 1, State: "firing"})
+		if err == nil {
+			t.Fatalf("%s: delivered", base)
+		}
+		msg := err.Error()
+		if strings.Contains(msg, "path-secret") || strings.Contains(msg, "query-secret") {
+			t.Errorf("the error names the webhook URL: %s", msg)
+		}
+		if !strings.Contains(msg, base) {
+			t.Errorf("the error does not name the webhook origin %s: %s", base, msg)
+		}
 	}
 }

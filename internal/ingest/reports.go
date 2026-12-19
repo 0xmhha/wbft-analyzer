@@ -9,7 +9,9 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/0xmhha/wbft-analyzer/internal/derive/trends"
@@ -233,8 +235,11 @@ func (r *Reporter) evaluate(ctx context.Context, networkID int64) ([]Alert, erro
 	return out, nil
 }
 
-// post sends an alert change to a webhook as JSON.
-func (r *Reporter) post(ctx context.Context, url string, a Alert) error {
+// post sends an alert change to a webhook as JSON. Its error names the
+// webhook by its origin only: the path and query of a webhook URL often
+// carry its secret, and the error reaches the API answer and the command
+// output.
+func (r *Reporter) post(ctx context.Context, webhook string, a Alert) error {
 	c := r.HTTP
 	if c == nil {
 		c = &http.Client{Timeout: 10 * time.Second}
@@ -243,19 +248,40 @@ func (r *Reporter) post(ctx context.Context, url string, a Alert) error {
 	if err != nil {
 		return err
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(body))
+	u, err := url.Parse(webhook)
 	if err != nil {
-		return err
+		return errors.New("webhook: not a URL")
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, webhook, bytes.NewReader(body))
+	if err != nil {
+		return webhookError(u, err)
 	}
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := c.Do(req)
 	if err != nil {
-		return err
+		return webhookError(u, err)
 	}
 	_, _ = io.Copy(io.Discard, resp.Body)
 	_ = resp.Body.Close()
 	if resp.StatusCode/100 != 2 {
-		return fmt.Errorf("webhook answered %s", resp.Status)
+		return webhookError(u, fmt.Errorf("answered %s", resp.Status))
 	}
 	return nil
+}
+
+// webhookError is err of a post to u, named by the origin of u. The HTTP
+// client's errors (*url.Error) quote the whole URL: their cause is kept
+// without it, and a cause that still quotes the path or query is replaced.
+func webhookError(u *url.URL, err error) error {
+	var ue *url.Error
+	if errors.As(err, &ue) {
+		err = ue.Err
+	}
+	msg := err.Error()
+	for _, part := range []string{u.EscapedPath(), u.RawQuery, u.Fragment} {
+		if len(part) > 1 && strings.Contains(msg, part) {
+			msg = "the request failed"
+		}
+	}
+	return fmt.Errorf("webhook %s://%s: %s", u.Scheme, u.Host, msg)
 }
