@@ -344,3 +344,27 @@ func TestFollowCompletenessGate(t *testing.T) {
 		}
 	}
 }
+
+// TestFollowOpenKeepsTransientErrorsRetryable: only a changed identity of
+// the follow dataset is fatal when a source is opened. A dataset another
+// session still holds (a second collector, or the lingering session of a
+// crashed one) is retried like an unavailable database.
+func TestFollowOpenKeepsTransientErrorsRetryable(t *testing.T) {
+	s := testStore(t)
+	ctx := context.Background()
+	_, c := newFollowRPC(t)
+	o := followOptions(t, c, "synthetic-follow-open")
+	f, e := OpenFollower(ctx, s, o)
+	if e != nil {
+		t.Fatal(e)
+	}
+	if _, e = OpenFollower(ctx, s, o); e == nil || errors.Is(e, ErrFollowIdentity) {
+		t.Fatalf("held dataset: %v, want a retryable error, not %v", e, ErrFollowIdentity)
+	}
+	f.Close()
+	changed := o
+	changed.From = 2
+	if _, e = OpenFollower(ctx, s, changed); !errors.Is(e, ErrFollowIdentity) {
+		t.Fatalf("changed start: %v, want %v", e, ErrFollowIdentity)
+	}
+}
