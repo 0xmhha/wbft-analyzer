@@ -46,13 +46,19 @@ type SyncControl struct {
 	RequestSource     *SyncRequestSource `json:"request_source,omitempty"`
 }
 
+// syncTraceVersionKnown names the declarations this reader accepts: version 1,
+// and version 2 of a node whose sync records may also carry the gap fields of
+// its resynchronisation pause. The projection keeps the control cursors of both
+// and has no field for the gap evidence.
+func syncTraceVersionKnown(version string) bool { return version == "1" || version == "2" }
+
 func syncTraceValid(t *SyncTrace) bool {
 	if t == nil {
 		return false
 	}
 	_, requests := cacheUint(t.Requests)
 	_, operations := cacheUint(t.Operations)
-	return t.Version == "1" && t.Complete != nil && t.EventCursor == "next_sequence" && requests && operations
+	return syncTraceVersionKnown(t.Version) && t.Complete != nil && t.EventCursor == "next_sequence" && requests && operations
 }
 
 func syncControlValid(c *SyncControl, linked bool) bool {

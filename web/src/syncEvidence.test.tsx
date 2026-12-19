@@ -16,6 +16,11 @@ describe("recorded sync source",()=>{
   expect(matchesSyncSource(parent,original,"request")).toBe(true);
   for(const change of [{node:"other"},{run:"other"},{seq:"4"},{ordinal:4},{file:"other.jsonl"},{journal_position:{segment:"1",offset:"42"}},{journal_position:{segment:"0",offset:"43"}},{sync_control:{...requested,request:"2"}},{sync_control:{...requested,success:true}},{sync_control:{...requested,syncing:null}}])expect(matchesSyncSource(parent,{...original,...change},"request")).toBe(false);
  });
+ it("accepts a declaration of either recorded sync trace version and no other",()=>{
+  const declaration=(version:string):Record=>({input:"sync",file:point.file,ordinal:1,seq:"1",node:"self",run:"writer",type:"sync_trace",clock_source:"unavailable",sync_trace:{version,requests:"1",operations:"1",complete:true,event_cursor:"next_sequence"}});
+  for(const version of ["1","2"])expect(matchesSyncSource(parent,declaration(version),"declaration")).toBe(true);
+  for(const version of ["0","3","02"])expect(matchesSyncSource(parent,declaration(version),"declaration")).toBe(false);
+ });
  it("shows full cursor strings and separates coverage from a verdict",()=>{
   const html=render(parent);
   for(const label of ["Recorded sync controls","9007199254740993","9007199254740995","separate from journal seq","Source coverage does not decide consensus conformance","independently verify the downloader","Open original sync request","First successful sync seen","Complete recorded context"])expect(html).toContain(label);

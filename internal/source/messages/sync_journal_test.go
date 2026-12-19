@@ -18,7 +18,10 @@ func syntheticSyncJournal(t *testing.T, mode string) string {
 		id.Core.SyncTrace = 0
 	}
 	if mode == "future-capability" {
-		id.Core.SyncTrace = 2
+		id.Core.SyncTrace = journal.SyncTraceGapVersion + 1
+	}
+	if mode == "gap-capability" {
+		id.Core.SyncTrace = journal.SyncTraceGapVersion
 	}
 	w, err := journal.Open(journal.Options{Dir: dir, Synchronous: true}, id)
 	if err != nil {
@@ -37,6 +40,11 @@ func syntheticSyncJournal(t *testing.T, mode string) string {
 	case "missing-request-prefix":
 		w.Put(journal.Record{Body: &journal.SyncRec{Stage: "requested", Request: 2, Syncing: true}})
 		w.Put(journal.Record{Body: &journal.SyncRec{Stage: "processed", Request: 2, Operation: 1, Syncing: true, Action: "stop", RunningBefore: true, EventsAvailable: true, EventBefore: 9, EventAfter: 10}})
+	case "gap-capability":
+		w.Put(journal.Record{Body: &journal.SyncRec{Stage: "requested", Request: 1, Syncing: true, Gap: 64, GapKnown: true}})
+		w.Put(journal.Record{Body: &journal.SyncRec{Stage: "processed", Request: 1, Operation: 1, Syncing: true, FirstBefore: true, FirstAfter: true, RunningBefore: true, Action: "stop", EventsAvailable: true, EventBefore: 9, EventAfter: 10, Gap: 64, GapKnown: true, Reason: "resync_gap", MinGap: 32, MaxStallMs: 30000}})
+	case "gap-fields-without-capability":
+		w.Put(journal.Record{Body: &journal.SyncRec{Stage: "requested", Request: 1, Syncing: true, Gap: 64, GapKnown: true}})
 	case "exhausted-identity":
 		w.Put(journal.Record{Body: &journal.SyncRec{Stage: "requested", Syncing: true, SequenceExhausted: true}})
 		w.Put(journal.Record{Body: &journal.SyncRec{Stage: "processed", Syncing: true, Action: "none", SequenceExhausted: true}})
@@ -106,5 +114,27 @@ func TestSyncJournalDamagedTailDoesNotEmitClosedEvidence(t *testing.T) {
 	rows, _, err := readSyncFixture(t, dir, "journal")
 	if err == nil || len(rows) != 0 {
 		t.Fatal("damaged prefix emitted closed sync evidence", len(rows), err)
+	}
+}
+
+// A node with pause_on_resync declares sync trace version 2 and its records
+// may carry the gap fields. The projection keeps the control cursors of the
+// records and the declared version; it has no field for the gap evidence.
+func TestSyncJournalReadsTheGapVersionDeclaration(t *testing.T) {
+	rows, _, err := readSyncFixture(t, syntheticSyncJournal(t, "gap-capability"), "journal")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != 3 || rows[0].SyncTrace == nil || rows[0].SyncTrace.Version != "2" || rows[1].SyncControl == nil || rows[1].SyncControl.Stage != "requested" || rows[2].SyncControl == nil || rows[2].SyncControl.Action != "stop" || rows[2].SyncControl.EventBefore != "9" || rows[2].SyncControl.EventAfter != "10" {
+		t.Fatal("gap version source changed", rows)
+	}
+}
+
+// The gap fields exist only in records of version 2. A version 1 journal
+// that carries them is ambiguous and is refused before any row is emitted.
+func TestSyncJournalRefusesGapFieldsOfAVersionWithoutThem(t *testing.T) {
+	rows, _, err := readSyncFixture(t, syntheticSyncJournal(t, "gap-fields-without-capability"), "journal")
+	if err == nil || len(rows) != 0 {
+		t.Fatal("gap fields accepted under version 1", len(rows), err)
 	}
 }
