@@ -26,6 +26,13 @@ import (
 // (WBFT_ANALYZER_TEST_DSN), dropped when the test ends.
 func testStore(t *testing.T) *store.Store {
 	t.Helper()
+	s, _ := testStoreDSN(t)
+	return s
+}
+
+// testStoreDSN is testStore and the DSN of its schema.
+func testStoreDSN(t *testing.T) (*store.Store, string) {
+	t.Helper()
 	dsn := os.Getenv("WBFT_ANALYZER_TEST_DSN")
 	if dsn == "" {
 		t.Skip("WBFT_ANALYZER_TEST_DSN is not set")
@@ -57,7 +64,7 @@ func testStore(t *testing.T) *store.Store {
 	if _, err := s.Migrate(ctx); err != nil {
 		t.Fatal(err)
 	}
-	return s
+	return s, u.String()
 }
 
 // writeReport writes the sample report of internal/reports changed by f.
@@ -273,5 +280,71 @@ func TestWebhookTime(t *testing.T) {
 	}
 	if limit := webhookTime + webhookTime/2; took > limit {
 		t.Errorf("the load took %s with %d receivers that do not answer, want at most %s", took.Round(time.Second), rules, limit)
+	}
+}
+
+// TestRuleReplacedMeanwhile: a rule deleted (replaced) between the reading
+// of a network's rules and the recording of its state is skipped. The
+// report is stored by then; the load does not fail (POST /v1/reports
+// answered 500 with a foreign key error).
+func TestRuleReplacedMeanwhile(t *testing.T) {
+	s, dsn := testStoreDSN(t)
+	ctx := context.Background()
+	dir := t.TempDir()
+	r := &Reporter{Store: s}
+	if _, err := r.Files(ctx, []string{writeReport(t, dir, "r00.json", onNetwork(0, 2))}); err != nil {
+		t.Fatal(err)
+	}
+	id, err := s.AddAlertRule(ctx, store.AlertRule{NetworkID: 1, Kind: "late_seal", Window: 1, Mode: "absolute"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A replacement of the rules is under way: it has deleted the rule,
+	// not yet committed.
+	conn, err := pgx.Connect(ctx, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = conn.Close(context.Background()) }()
+	tx, err := conn.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(context.Background()) }()
+	var pid uint32
+	if err := tx.QueryRow(ctx, `SELECT pg_backend_pid()`).Scan(&pid); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tx.Exec(ctx, `DELETE FROM alert_rules WHERE id = $1`, id); err != nil {
+		t.Fatal(err)
+	}
+	type result struct {
+		res []Result
+		err error
+	}
+	done := make(chan result, 1)
+	go func() {
+		res, err := r.Files(ctx, []string{writeReport(t, dir, "r01.json", onNetwork(1, 2))})
+		done <- result{res, err}
+	}()
+	// The load waits for the deleted rule; then the replacement commits.
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		var n int
+		if err := conn.QueryRow(ctx, `SELECT count(*) FROM pg_stat_activity WHERE $1::int = ANY(pg_blocking_pids(pid))`, pid).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		if n > 0 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the load does not wait for the deleted rule")
+		}
+	}
+	if err := tx.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	got := <-done
+	if got.err != nil || len(got.res) != 1 || got.res[0].Outcome != Added || len(got.res[0].Alerts) != 0 {
+		t.Fatalf("load: %+v %v; want the report added and the deleted rule skipped", got.res, got.err)
 	}
 }
