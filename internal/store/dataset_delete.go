@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/0xmhha/wbft-analyzer/internal/inputs"
@@ -55,15 +56,31 @@ func (s *Store) DeleteDataset(ctx context.Context, network, id int64, confirm st
 
 // DeleteDatasetWithChildren is DeleteDataset that deletes a follow dataset
 // together with its child datasets. Each child is fenced and checked as a
-// dataset deleted alone; the deletion intents commit in one transaction,
-// and the rows of the follow and its children go in one transaction. A
-// child that cannot be deleted leaves everything in place. The children's
-// locks are held on one session for the duration, so a follow with more
-// children than the server's lock table holds fails before anything is
-// deleted.
+// dataset deleted alone. The intents commit by batches of deletionBatch
+// children, each batch in a transaction that holds its children's locks
+// (transaction locks, released at commit), the follow's intent with the
+// first batch. Then the owned namespaces are cleaned and the rows go, in
+// transactions of at most deletionBatch children, while the follow's lock
+// is held; the follow's rows go last.
+//
+// A follow with at most deletionBatch children commits every intent at
+// once: a child that cannot be deleted leaves everything in place. With
+// more, a child refused in a later batch (busy, or its inputs to adopt)
+// leaves the intents of the batches before it committed: the follow and
+// those children are being deleted, are fenced as such, and keep their rows
+// and files until a deletion with children is run again and completes. A
+// child referenced by another follow or of another network is refused
+// before any batch.
 func (s *Store) DeleteDatasetWithChildren(ctx context.Context, network, id int64, confirm string) (DatasetDeletion, error) {
 	return s.deleteDataset(ctx, network, id, confirm, true)
 }
+
+// deletionBatch is the number of child datasets whose locks one deletion
+// transaction takes and whose intents it commits, and at most the number
+// whose rows one transaction removes. The server's lock table, which all
+// sessions share, is sized by max_locks_per_transaction × max_connections
+// (and the server's other processes).
+var deletionBatch = 1000
 
 // deletionTarget is a dataset to delete: the one asked for (parent 0) or a
 // child of the follow parent.
@@ -111,66 +128,116 @@ func (s *Store) deleteDataset(ctx context.Context, network, id int64, confirm st
 	if e != nil {
 		return DatasetDeletion{}, e
 	}
+	var fresh []deletionTarget
 	for _, k := range kids {
 		// A child whose intent a deletion with children committed is
 		// finished with its follow.
-		if !k.intent && !children {
-			return DatasetDeletion{}, ErrDatasetChildren
-		}
-	}
-	if len(kids) > 0 {
-		unlock, e := s.lockDatasets(ctx, kids)
-		if e != nil {
-			return DatasetDeletion{}, e
-		}
-		defer unlock()
-	}
-	targets := append([]deletionTarget{root}, kids...)
-	var fresh []*deletionTarget
-	for i := range targets {
-		if targets[i].intent {
+		if k.intent {
 			continue
 		}
-		t := &targets[i]
-		n, e := s.inputNamespace(ctx, t.id)
-		t.n, t.managed = n, e == nil
-		if e != nil && !errors.Is(e, ErrNotFound) {
+		if !children {
+			return DatasetDeletion{}, ErrDatasetChildren
+		}
+		fresh = append(fresh, k)
+	}
+	if e = s.childrenReferenced(ctx, id, fresh); e != nil {
+		return DatasetDeletion{}, e
+	}
+	owner, e := s.StorageOwner(ctx)
+	if e != nil {
+		return DatasetDeletion{}, e
+	}
+	committed, marked := root.intent, len(kids)-len(fresh)
+	for {
+		var batch []deletionTarget
+		if !root.intent {
+			batch, root.intent = append(batch, root), true
+		}
+		n := min(len(fresh), deletionBatch)
+		batch, fresh = append(batch, fresh[:n]...), fresh[n:]
+		if len(batch) == 0 {
+			break
+		}
+		if e = s.commitDeletionIntents(ctx, owner, batch); e != nil {
+			if committed {
+				return DatasetDeletion{}, fmt.Errorf("store: %d of %d child datasets are marked for deletion with their follow; delete it with its children again to finish: %w", marked, len(kids), e)
+			}
 			return DatasetDeletion{}, e
 		}
-		if t.managed {
-			owner, err := s.StorageOwner(ctx)
-			if err != nil {
-				return DatasetDeletion{}, err
+		committed, marked = true, marked+n
+	}
+	d, e := s.DatasetDeletion(ctx, network, id)
+	if e != nil {
+		return DatasetDeletion{}, e
+	}
+	return s.finishDatasetDeletion(ctx, d, owner)
+}
+
+// childrenReferenced refuses, before any intent commits, the children
+// that deletionIntent refuses as referenced: a child that a batch of
+// another follow references, or of another network than its follow.
+func (s *Store) childrenReferenced(ctx context.Context, follow int64, kids []deletionTarget) error {
+	if len(kids) == 0 {
+		return nil
+	}
+	ids := make([]int64, len(kids))
+	for i, k := range kids {
+		ids[i] = k.id
+	}
+	var referenced bool
+	e := s.pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM follow_batches WHERE dataset_id<>$1 AND (headers_dataset=ANY($2) OR observations_dataset=ANY($2)))
+   OR EXISTS(SELECT 1 FROM datasets WHERE id=ANY($2) AND network_id IS DISTINCT FROM (SELECT network_id FROM datasets WHERE id=$1))`, follow, ids).Scan(&referenced)
+	if e == nil && referenced {
+		e = ErrDatasetReferenced
+	}
+	return e
+}
+
+// commitDeletionIntents checks the datasets of a batch and commits their
+// deletion intents in one transaction. It first takes the lock of each
+// child in the batch, a transaction lock that the commit releases; a child
+// whose lock another session holds is ErrDatasetBusy, and the batch commits
+// nothing. Every use of a dataset takes its lock before it checks for an
+// intent (datasetLease, beginDatasetLease), so no use holds a child while
+// its intent commits, and a use that begins after it is refused. The
+// namespace is read under the lock: an adoption changes it under the lock.
+func (s *Store) commitDeletionIntents(ctx context.Context, owner string, batch []deletionTarget) error {
+	var kids []int64
+	for _, t := range batch {
+		if t.parent != 0 {
+			kids = append(kids, t.id)
+		}
+	}
+	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		if len(kids) > 0 {
+			var locked bool
+			if e := tx.QueryRow(ctx, `SELECT bool_and(pg_try_advisory_xact_lock(hashtextextended('wbft-analyzer:range:'||current_schema()||':'||id::text,0))) FROM unnest($1::bigint[]) AS id`, kids).Scan(&locked); e != nil {
+				return fmt.Errorf("store: locking %d child datasets: %w", len(kids), e)
 			}
-			if owner != t.n.Owner {
-				return DatasetDeletion{}, inputs.ErrOwnership
-			}
-			if t.files, t.size, e = t.n.Inspect(); e != nil {
-				return DatasetDeletion{}, e
+			if !locked {
+				return ErrDatasetBusy
 			}
 		}
-		fresh = append(fresh, t)
-	}
-	if len(fresh) > 0 {
-		e = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-			for _, t := range fresh {
-				if e := deletionIntent(ctx, tx, *t); e != nil {
+		for _, t := range batch {
+			e := tx.QueryRow(ctx, `SELECT root,token,owner FROM dataset_storage WHERE dataset_id=$1`, t.id).Scan(&t.n.Root, &t.n.Token, &t.n.Owner)
+			t.managed = e == nil
+			if e != nil && !errors.Is(e, pgx.ErrNoRows) {
+				return e
+			}
+			if t.managed {
+				if owner != t.n.Owner {
+					return inputs.ErrOwnership
+				}
+				if t.files, t.size, e = t.n.Inspect(); e != nil {
 					return e
 				}
 			}
-			return nil
-		})
-		if e != nil {
-			return DatasetDeletion{}, e
+			if e = deletionIntent(ctx, tx, t); e != nil {
+				return e
+			}
 		}
-	}
-	ds := make([]DatasetDeletion, len(targets))
-	for i, t := range targets {
-		if ds[i], e = s.DatasetDeletion(ctx, t.network, t.id); e != nil {
-			return DatasetDeletion{}, e
-		}
-	}
-	return s.finishDatasetDeletion(ctx, ds[0], ds[1:]...)
+		return nil
+	})
 }
 
 // followChildren returns the child datasets of a follow dataset: the
@@ -187,37 +254,6 @@ func (s *Store) followChildren(ctx context.Context, id int64) ([]deletionTarget,
 		e := r.Scan(&t.id, &t.network, &t.name, &t.intent)
 		return t, e
 	})
-}
-
-// lockDatasets fences the datasets against imports and replays as
-// datasetLease does, holding all their locks on one session until the
-// returned function runs. A dataset in use is ErrDatasetBusy.
-func (s *Store) lockDatasets(ctx context.Context, ts []deletionTarget) (func(), error) {
-	ids := make([]int64, len(ts))
-	for i, t := range ts {
-		ids[i] = t.id
-	}
-	conn, e := pgx.ConnectConfig(ctx, s.pool.Config().ConnConfig.Copy())
-	if e != nil {
-		return nil, e
-	}
-	unlock := func() {
-		cleanup, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		defer cancel()
-		// As in datasetLease: wait for the server to release the locks.
-		_, _ = conn.Exec(cleanup, `SELECT pg_advisory_unlock_all()`)
-		_ = conn.Close(cleanup)
-	}
-	var locked bool
-	e = conn.QueryRow(ctx, `SELECT bool_and(pg_try_advisory_lock(hashtextextended('wbft-analyzer:range:'||current_schema()||':'||id::text,0))) FROM unnest($1::bigint[]) AS id`, ids).Scan(&locked)
-	if e != nil || !locked {
-		unlock()
-		if e != nil {
-			return nil, fmt.Errorf("store: locking %d child datasets: %w", len(ids), e)
-		}
-		return nil, ErrDatasetBusy
-	}
-	return unlock, nil
 }
 
 // deletionIntent checks that a dataset can be deleted, cancels its queued
@@ -324,49 +360,111 @@ func deletionIntent(ctx context.Context, tx pgx.Tx, t deletionTarget) error {
 
 // finishDatasetDeletion cleans the owned namespaces of a dataset whose
 // deletion intent is committed, and of the follow children deleted with
-// it, then removes their rows in one transaction: the follow first, whose
-// batches go with it, then the children they referenced.
-func (s *Store) finishDatasetDeletion(ctx context.Context, d DatasetDeletion, children ...DatasetDeletion) (DatasetDeletion, error) {
-	all := append([]DatasetDeletion{d}, children...)
-	ids := make([]int64, len(all))
-	for i, x := range all {
-		ids[i] = x.Dataset
-		var n inputs.Namespace
-		e := s.pool.QueryRow(ctx, `SELECT root,token,owner FROM dataset_deletions WHERE dataset_id=$1 AND network_id=$2 AND status='deleting'`, x.Dataset, x.Network).Scan(&n.Root, &n.Token, &n.Owner)
+// it, and removes their rows. The children go first, by the batches of the
+// follow that reference them (ON DELETE RESTRICT): at most deletionBatch/2
+// batches of the follow and the children only they reference in each
+// transaction, so that a child leaves the follow with its rows and a
+// deletion run again finds every child left. The follow goes last.
+func (s *Store) finishDatasetDeletion(ctx context.Context, d DatasetDeletion, owner string) (DatasetDeletion, error) {
+	for {
+		rows, e := s.pool.Query(ctx, `SELECT from_index::text,headers_dataset,observations_dataset FROM follow_batches WHERE dataset_id=$1 ORDER BY from_index LIMIT $2`, d.Dataset, max(deletionBatch/2, 1))
 		if e != nil {
 			return d, e
 		}
-		if n.Token != "" {
-			owner, err := s.StorageOwner(ctx)
-			if err != nil {
-				return d, err
-			}
-			if owner != n.Owner {
-				return d, inputs.ErrOwnership
-			}
-			if e = n.Clean(ctx); e != nil {
+		var batches []string
+		var kids []int64
+		for rows.Next() {
+			var from string
+			var headers, observations int64
+			if e = rows.Scan(&from, &headers, &observations); e != nil {
+				rows.Close()
 				return d, e
 			}
+			batches, kids = append(batches, from), append(kids, headers, observations)
+		}
+		rows.Close()
+		if e = rows.Err(); e != nil {
+			return d, e
+		}
+		if len(batches) == 0 {
+			break
+		}
+		slices.Sort(kids)
+		kids = slices.Compact(kids)
+		if e = s.cleanDeletions(ctx, owner, d.Network, kids); e != nil {
+			return d, e
+		}
+		e = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+			if _, e := tx.Exec(ctx, `DELETE FROM follow_batches WHERE dataset_id=$1 AND from_index=ANY($2::numeric[])`, d.Dataset, batches); e != nil {
+				return e
+			}
+			var gone []int64
+			if e := tx.QueryRow(ctx, `SELECT COALESCE(array_agg(id),'{}') FROM unnest($1::bigint[]) AS id WHERE NOT EXISTS(SELECT 1 FROM follow_batches WHERE headers_dataset=id OR observations_dataset=id)`, kids).Scan(&gone); e != nil {
+				return e
+			}
+			return removeDatasetRows(ctx, tx, d.Network, gone)
+		})
+		if e != nil {
+			return d, e
 		}
 	}
+	if e := s.cleanDeletions(ctx, owner, d.Network, []int64{d.Dataset}); e != nil {
+		return d, e
+	}
 	e := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		for _, table := range []string{"governance_transition_witnesses", "governance_execution_witnesses", "governance_state_witnesses", "scenario_jobs", "scenario_runs", "scenario_sources", "reexec_jobs", "reexec_runs", "whatif_jobs", "whatif_runs", "dataset_storage"} {
-			if _, e := tx.Exec(ctx, `DELETE FROM `+table+` WHERE dataset_id=ANY($1)`, ids); e != nil {
-				return e
-			}
-		}
-		// Children are deleted after the follow: its batches reference them
-		// (ON DELETE RESTRICT, checked row by row) until they go with it.
-		for _, x := range all {
-			if _, e := tx.Exec(ctx, `DELETE FROM datasets WHERE id=$1 AND network_id=$2 AND status='deleting'`, x.Dataset, x.Network); e != nil {
-				return e
-			}
-		}
-		_, e := tx.Exec(ctx, `UPDATE dataset_deletions SET status='deleted',finished_at=now() WHERE dataset_id=ANY($1)`, ids)
-		return e
+		return removeDatasetRows(ctx, tx, d.Network, []int64{d.Dataset})
 	})
 	if e != nil {
 		return d, e
 	}
 	return s.DatasetDeletion(ctx, d.Network, d.Dataset)
+}
+
+// cleanDeletions cleans the owned namespaces recorded with the deletion
+// intents of the datasets. Each must have one.
+func (s *Store) cleanDeletions(ctx context.Context, owner string, network int64, ids []int64) error {
+	rows, e := s.pool.Query(ctx, `SELECT root,token,owner FROM dataset_deletions WHERE dataset_id=ANY($1) AND network_id=$2 AND status='deleting'`, ids, network)
+	if e != nil {
+		return e
+	}
+	spaces, e := pgx.CollectRows(rows, func(r pgx.CollectableRow) (inputs.Namespace, error) {
+		var n inputs.Namespace
+		return n, r.Scan(&n.Root, &n.Token, &n.Owner)
+	})
+	if e != nil {
+		return e
+	}
+	if len(spaces) != len(ids) {
+		return fmt.Errorf("store: %d of %d datasets to remove have a deletion intent", len(spaces), len(ids))
+	}
+	for _, n := range spaces {
+		if n.Token == "" {
+			continue
+		}
+		if owner != n.Owner {
+			return inputs.ErrOwnership
+		}
+		if e = n.Clean(ctx); e != nil {
+			return e
+		}
+	}
+	return nil
+}
+
+// removeDatasetRows removes the rows of datasets being deleted, whose
+// namespaces are clean, and records their deletions done.
+func removeDatasetRows(ctx context.Context, tx pgx.Tx, network int64, ids []int64) error {
+	if len(ids) == 0 {
+		return nil
+	}
+	for _, table := range []string{"governance_transition_witnesses", "governance_execution_witnesses", "governance_state_witnesses", "scenario_jobs", "scenario_runs", "scenario_sources", "reexec_jobs", "reexec_runs", "whatif_jobs", "whatif_runs", "dataset_storage"} {
+		if _, e := tx.Exec(ctx, `DELETE FROM `+table+` WHERE dataset_id=ANY($1)`, ids); e != nil {
+			return e
+		}
+	}
+	if _, e := tx.Exec(ctx, `DELETE FROM datasets WHERE id=ANY($1) AND network_id=$2 AND status='deleting'`, ids, network); e != nil {
+		return e
+	}
+	_, e := tx.Exec(ctx, `UPDATE dataset_deletions SET status='deleted',finished_at=now() WHERE dataset_id=ANY($1)`, ids)
+	return e
 }

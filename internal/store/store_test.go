@@ -19,9 +19,16 @@ import (
 // on each other's state (design.md 7).
 func testStore(t *testing.T) (*Store, string) {
 	t.Helper()
-	dsn := os.Getenv("WBFT_ANALYZER_TEST_DSN")
+	return testStoreOn(t, "WBFT_ANALYZER_TEST_DSN")
+}
+
+// testStoreOn is testStore on the database of the environment variable
+// variable.
+func testStoreOn(t *testing.T, variable string) (*Store, string) {
+	t.Helper()
+	dsn := os.Getenv(variable)
 	if dsn == "" {
-		t.Skip("WBFT_ANALYZER_TEST_DSN is not set")
+		t.Skip(variable + " is not set")
 	}
 	ctx := context.Background()
 	b := make([]byte, 6)
