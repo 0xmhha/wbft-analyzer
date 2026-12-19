@@ -3,7 +3,7 @@ import {get,type Schemas} from "../api/client";
 import {Pending,useLoad} from "../ui";
 export function Runtime({net,onAuth}:{net:number;onAuth:()=>void}) {
  const [dataset,setDataset]=useState(0);
- const load=useLoad(()=>get("/v1/networks/{net}/datasets",{path:{net}}),[net]);
+ const load=useLoad(()=>get("/v1/networks/{net}/datasets",{path:{net},query:{kind:"runtime"}}),[net]);
  return <section><h1>Runtime call evidence</h1><p>Recorded operation boundaries and startup claims remain separate from consensus events and a complete execution model.</p><Pending load={load} onAuth={onAuth}/>{load.state==="done"&&<label>Capture <select value={dataset} onChange={e=>setDataset(Number(e.target.value))}><option value={0}>Select a runtime capture</option>{load.data.datasets.filter(d=>d.kind==="runtime").map(d=><option value={d.id} key={d.id}>{d.name} · {d.status}</option>)}</select></label>}{dataset>0&&<Capture key={dataset} net={net} dataset={dataset} onAuth={onAuth}/>}</section>;
 }
 function Capture({net,dataset,onAuth}:{net:number;dataset:number;onAuth:()=>void}){

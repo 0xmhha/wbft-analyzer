@@ -10,7 +10,7 @@ type Step=Schemas["WhatifStep"];
 
 export function Whatif({net,onAuth}:{net:number;onAuth:()=>void}) {
  const [dataset,setDataset]=useState(0),[refresh,setRefresh]=useState(0);
- const load=useLoad(async()=>(await get("/v1/networks/{net}/datasets",{path:{net}})).datasets.filter(d=>d.kind==="messages"),[net,refresh]);
+ const load=useLoad(async()=>(await get("/v1/networks/{net}/datasets",{path:{net},query:{kind:"messages"}})).datasets.filter(d=>d.kind==="messages"),[net,refresh]);
  return <section><h1>Timer experiments</h1><p>Execute the WBFT core with an explicit timer policy. Generated inputs remain separate from original records.</p><button onClick={()=>setRefresh(n=>n+1)}>Refresh experiments</button><Pending load={load} onAuth={onAuth}/>{load.state==="done"&&<><label>Journal dataset <select value={dataset} onChange={e=>setDataset(Number(e.target.value))}><option value={0}>Select a dataset</option>{load.data.map(d=><option key={d.id} value={d.id}>{d.name}</option>)}</select></label>{load.data.filter(d=>d.id===dataset).map(d=><Experiments key={d.id} net={net} dataset={d.id} refresh={refresh} onAuth={onAuth}/>)}</>}</section>;
 }
 function Experiments({net,dataset,refresh,onAuth}:{net:number;dataset:number;refresh:number;onAuth:()=>void}) {

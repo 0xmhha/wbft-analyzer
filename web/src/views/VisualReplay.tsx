@@ -14,7 +14,7 @@ export function VisualReplay(props:{net:number;dataset:number;times:{from_t:stri
  return <details open={open} onToggle={(e)=>setOpen(e.currentTarget.open)}><summary>Visual replay, node state and quorum race</summary>{open&&<ReplayLoader {...props}/>}</details>;
 }
 function ReplayLoader({net,dataset,times,node,focus,onAuth,onPoint}:{net:number;dataset:number;times:{from_t:string;to_t:string};node:string;focus?:Record;onAuth:()=>void;onPoint:(input:string,line:number)=>void}){
- const datasets=useLoad(async()=>(await get("/v1/networks/{net}/datasets",{path:{net}})).datasets.filter(d=>d.kind==="messages" || d.kind==="run"&&d.id===dataset),[net,dataset]);
+ const datasets=useLoad(async()=>(await get("/v1/networks/{net}/datasets",{path:{net},query:{kind:"messages,run"}})).datasets.filter(d=>d.kind==="messages" || d.kind==="run"&&d.id===dataset),[net,dataset]);
  const [evidence,setEvidence]=useState(dataset);
  const [measurement,setMeasurement]=useState("recorded");
  const [original,setOriginal]=useState<Schemas["MessagesSource"]|null>(null);

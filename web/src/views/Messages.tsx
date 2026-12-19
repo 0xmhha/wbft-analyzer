@@ -16,7 +16,7 @@ type Filter = { input: string; type: string; node: string; phase:string; height:
 const empty: Filter = { input: "", type: "", node: "", phase:"", height: "", round: "" };
 
 export function Messages({net,onAuth}:{net:number;onAuth:()=>void}) {
- const datasets=useLoad(async()=>(await get("/v1/networks/{net}/datasets",{path:{net}})).datasets.filter((d)=>d.kind==="messages"),[net]);
+ const datasets=useLoad(async()=>(await get("/v1/networks/{net}/datasets",{path:{net},query:{kind:"messages"}})).datasets.filter((d)=>d.kind==="messages"),[net]);
  const [chosen,choose]=useState(0);
  const id=chosen || (datasets.state==="done"?datasets.data.at(-1)?.id:0) || 0;
  const run=datasets.state==="done"?datasets.data.find((d)=>d.id===id):undefined;
