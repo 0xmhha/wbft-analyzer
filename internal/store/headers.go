@@ -69,6 +69,15 @@ func (s *Store) BeginRun(ctx context.Context, k NetworkKey, name string, metadat
 	return s.beginDataset(ctx, k, name, "run", metadata)
 }
 
+// ErrDatasetImporting is a dataset that another session holds: a running
+// import, or the session of one that ended without releasing it, which the
+// server closes in time.
+var ErrDatasetImporting = errors.New("dataset is already importing")
+
+// ErrDatasetIdentity is a dataset name stored with another network, kind or
+// input configuration.
+var ErrDatasetIdentity = errors.New("dataset name already has a different network, kind or input configuration")
+
 func (s *Store) beginDataset(ctx context.Context, k NetworkKey, name, kind string, metadata json.RawMessage) (Dataset, func(), error) {
 	var nid, id int64
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
@@ -95,7 +104,7 @@ func (s *Store) beginDataset(ctx context.Context, k NetworkKey, name, kind strin
 	if err = conn.QueryRow(ctx, `SELECT pg_try_advisory_lock(hashtextextended('wbft-analyzer:range:'||current_schema()||':'||$1::bigint::text,0))`, id).Scan(&locked); err != nil || !locked {
 		releaseConn()
 		if err == nil {
-			err = errors.New("dataset is already importing")
+			err = ErrDatasetImporting
 		}
 		return Dataset{}, nil, err
 	}
@@ -144,7 +153,7 @@ func (s *Store) beginDataset(ctx context.Context, k NetworkKey, name, kind strin
 	bb, _ := json.Marshal(b)
 	if d.NetworkID != nid || d.Kind != kind || !bytes.Equal(aa, bb) {
 		release()
-		return d, nil, errors.New("dataset name already has a different network, kind or input configuration")
+		return d, nil, ErrDatasetIdentity
 	}
 	if _, err = conn.Exec(ctx, `UPDATE datasets SET status='importing',error='',updated_at=now() WHERE id=$1`, id); err != nil {
 		release()

@@ -114,8 +114,12 @@ func OpenFollower(ctx context.Context, s *store.Store, o FollowOptions) (f *Foll
 	}
 	meta, _ := json.Marshal(metadata)
 	d, release, e := s.BeginFollow(ctx, store.NetworkKey{ChainID: cfg.ChainID.String(), GenesisHash: genesis, Name: o.NetworkName}, o.Name, meta, o.From, parent)
-	if e != nil {
+	if errors.Is(e, store.ErrDatasetIdentity) {
 		return nil, fmt.Errorf("%w: %v", ErrFollowIdentity, e)
+	}
+	if e != nil {
+		// A database error or a dataset still held elsewhere: retried.
+		return nil, e
 	}
 	return &Follower{Store: s, Options: o, Dataset: d, Address: address, Identity: store.NetworkKey{ChainID: cfg.ChainID.String(), GenesisHash: genesis}, ProposerPolicyProfile: profile, release: release}, nil
 }
