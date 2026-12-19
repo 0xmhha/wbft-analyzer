@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -14,7 +15,7 @@ import (
 
 func runDataset(args []string, stdout, stderr io.Writer) int {
 	if len(args) == 0 || (args[0] != "delete" && args[0] != "adopt-inputs" && args[0] != "deletion") {
-		fmt.Fprintln(stderr, "Usage: wbft-analyzer dataset delete|adopt-inputs|deletion --db DSN --network N --dataset N [--confirm-name NAME] [--inputs-dir DIR] [--webhook-allow NETS]")
+		fmt.Fprintln(stderr, "Usage: wbft-analyzer dataset delete|adopt-inputs|deletion --db DSN --network N --dataset N [--confirm-name NAME] [--with-children] [--inputs-dir DIR] [--webhook-allow NETS]")
 		return exitUsage
 	}
 	operation := args[0]
@@ -24,6 +25,7 @@ func runDataset(args []string, stdout, stderr io.Writer) int {
 	network := fs.Int64("network", 0, "network ID")
 	dataset := fs.Int64("dataset", 0, "dataset ID")
 	confirm := fs.String("confirm-name", "", "exact dataset name required for deletion")
+	children := fs.Bool("with-children", false, "delete a follow dataset together with its child datasets")
 	directory := fs.String("inputs-dir", "", "private input root for verified adoption")
 	webhookAllow := fs.String("webhook-allow", "", "networks beside public addresses that alert webhooks may reach after a deletion (comma-separated CIDR)")
 	if fs.Parse(args[1:]) != nil || fs.NArg() != 0 || *dsn == "" || *network < 1 || *dataset < 1 || operation == "delete" && (*confirm == "" || len(*confirm) > 256) || operation == "adopt-inputs" && *directory == "" {
@@ -56,7 +58,7 @@ func runDataset(args []string, stdout, stderr io.Writer) int {
 		// their changes go to stderr, as "ingest reports" prints them.
 		var out store.DatasetDeletion
 		var alerts []ingest.Alert
-		out, alerts, e = (&ingest.Reporter{Store: s, WebhookAllow: allow}).DeleteDataset(ctx, *network, *dataset, *confirm)
+		out, alerts, e = (&ingest.Reporter{Store: s, WebhookAllow: allow}).DeleteDataset(ctx, *network, *dataset, *confirm, *children)
 		for _, a := range alerts {
 			fmt.Fprintf(stderr, "alert rule %d (%s %s): %s -> %s, recent %g, baseline %g\n", a.Rule, a.Kind, a.Node, a.Before, a.State,
 				a.Recent, a.Baseline)
@@ -76,6 +78,9 @@ func runDataset(args []string, stdout, stderr io.Writer) int {
 	}
 	if e != nil {
 		fmt.Fprintln(stderr, e)
+		if errors.Is(e, store.ErrDatasetChildren) {
+			fmt.Fprintln(stderr, "--with-children deletes them with it")
+		}
 		return exitDataErr
 	}
 	return exitOK

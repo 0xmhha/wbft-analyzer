@@ -377,6 +377,9 @@
         "properties": {
           "confirm_name": {
             "type": "string"
+          },
+          "with_children": {
+            "type": "boolean"
           }
         },
         "required": [

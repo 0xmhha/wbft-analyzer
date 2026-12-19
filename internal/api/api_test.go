@@ -24,6 +24,13 @@ import (
 // (WBFT_ANALYZER_TEST_DSN), dropped when the test ends.
 func testStore(t *testing.T) *store.Store {
 	t.Helper()
+	s, _ := testStoreDSN(t)
+	return s
+}
+
+// testStoreDSN is testStore and the DSN of its schema.
+func testStoreDSN(t *testing.T) (*store.Store, string) {
+	t.Helper()
 	dsn := os.Getenv("WBFT_ANALYZER_TEST_DSN")
 	if dsn == "" {
 		t.Skip("WBFT_ANALYZER_TEST_DSN is not set")
@@ -55,7 +62,7 @@ func testStore(t *testing.T) *store.Store {
 	if _, err := s.Migrate(ctx); err != nil {
 		t.Fatal(err)
 	}
-	return s
+	return s, u.String()
 }
 
 // report returns the sample report of internal/reports changed by f.

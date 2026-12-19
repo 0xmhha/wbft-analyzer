@@ -9,6 +9,7 @@ import (
 
 	"github.com/0xmhha/wbft-analyzer/internal/ingest"
 	"github.com/0xmhha/wbft-analyzer/internal/store"
+	"github.com/jackc/pgx/v5"
 )
 
 func TestDatasetDeletionScopeConfirmationAndDurableResult(t *testing.T) {
@@ -59,5 +60,50 @@ func TestDatasetDeletionScopeConfirmationAndDurableResult(t *testing.T) {
 	}
 	if c.do("DELETE", path, []byte(`{"confirm_name":"synthetic-delete"}`), &saved) != 200 {
 		t.Fatal(saved)
+	}
+}
+
+// TestDeleteFollowWithChildren: a follow dataset with child datasets is
+// not deleted alone (409); with_children deletes it with them.
+func TestDeleteFollowWithChildren(t *testing.T) {
+	s, dsn := testStoreDSN(t)
+	ctx := context.Background()
+	key := store.NetworkKey{ChainID: "8", GenesisHash: "0x" + strings.Repeat("a", 64)}
+	follow, release, e := s.BeginFollow(ctx, key, "follow", json.RawMessage(`{}`), 1, "parent")
+	if e != nil {
+		t.Fatal(e)
+	}
+	release()
+	var kids []int64
+	for _, name := range []string{"follow-1-1-headers", "follow-observation"} {
+		d, release, e := s.BeginMessages(ctx, key, name, json.RawMessage(`{}`))
+		if e != nil {
+			t.Fatal(e)
+		}
+		release()
+		kids = append(kids, d.ID)
+	}
+	conn, e := pgx.Connect(ctx, dsn)
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer func() { _ = conn.Close(context.Background()) }()
+	if _, e = conn.Exec(ctx, `INSERT INTO follow_batches(dataset_id,from_index,to_index,headers_dataset,observations_dataset) VALUES($1,1,1,$2,$3)`,
+		follow.ID, kids[0], kids[1]); e != nil {
+		t.Fatal(e)
+	}
+	c := client{t, (&Server{Store: s, Reporter: &ingest.Reporter{Store: s}}).Handler()}
+	path := fmt.Sprintf("/v1/networks/%d/datasets/%d", follow.NetworkID, follow.ID)
+	var refused Error
+	if code := c.do("DELETE", path, []byte(`{"confirm_name":"follow"}`), &refused); code != 409 || !strings.Contains(refused.Error, "with_children") {
+		t.Fatalf("delete alone: %d %+v", code, refused)
+	}
+	var result store.DatasetDeletion
+	if code := c.do("DELETE", path, []byte(`{"confirm_name":"follow","with_children":true}`), &result); code != 200 || result.Status != "deleted" {
+		t.Fatalf("delete with children: %d %+v", code, result)
+	}
+	ds, e := s.Datasets(ctx, follow.NetworkID)
+	if e != nil || len(ds) != 0 {
+		t.Fatalf("datasets left: %+v %v", ds, e)
 	}
 }
