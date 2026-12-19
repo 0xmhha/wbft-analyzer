@@ -1186,6 +1186,14 @@ same operation as `DELETE /v1/networks/{net}/datasets/{dataset}` with JSON
 `{"confirm_name":"NAME"}`. Deletion intent is committed before file cleanup;
 interrupted cleanup remains `deleting` and retries with the same name. The
 `dataset deletion` command and `/deletion` endpoint retain the completed result.
+A follow dataset with child datasets (the header and observation captures of
+its batches) is not deleted alone, which would leave them behind:
+`--with-children` (`"with_children": true`) deletes it with them. Each child is
+fenced and checked as a dataset deleted alone, and their rows go in one
+transaction with the follow's. The children's locks are held on one session, so
+a follow with more children than the server's lock table holds
+(`max_locks_per_transaction` × `max_connections`) cannot be deleted this way;
+nothing is deleted then.
 A report's dataset takes its trend points with it, so after a deletion the
 network's alert rules are evaluated again, as after a report load: a rule whose
 state changes has its webhook told. `dataset delete` takes `--webhook-allow` as

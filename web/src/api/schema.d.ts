@@ -1577,6 +1577,7 @@ export interface components {
         };
         DeleteDatasetRequest: {
             confirm_name: string;
+            with_children?: boolean;
         };
         EpochList: {
             epochs: components["schemas"]["StoreEpoch"][];

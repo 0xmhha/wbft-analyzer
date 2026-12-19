@@ -212,14 +212,19 @@ func uintText(raw json.RawMessage) string {
 	return s
 }
 
-// DeleteDataset deletes a dataset of a network (store.DeleteDataset) and
-// then evaluates the network's alert rules again, as a report load does: a
-// report's dataset takes its trend points with it, which can move a
-// rule's state. A rule whose state changes is recorded and its webhook
-// told; the changes are returned. An evaluation error comes after the
-// deletion is done, and deleting again evaluates again.
-func (r *Reporter) DeleteDataset(ctx context.Context, network, id int64, confirm string) (store.DatasetDeletion, []Alert, error) {
-	d, err := r.Store.DeleteDataset(ctx, network, id, confirm)
+// DeleteDataset deletes a dataset of a network (store.DeleteDataset, or
+// store.DeleteDatasetWithChildren with children) and then evaluates the
+// network's alert rules again, as a report load does: a report's dataset
+// takes its trend points with it, which can move a rule's state. A rule
+// whose state changes is recorded and its webhook told; the changes are
+// returned. An evaluation error comes after the deletion is done, and
+// deleting again evaluates again.
+func (r *Reporter) DeleteDataset(ctx context.Context, network, id int64, confirm string, children bool) (store.DatasetDeletion, []Alert, error) {
+	remove := r.Store.DeleteDataset
+	if children {
+		remove = r.Store.DeleteDatasetWithChildren
+	}
+	d, err := remove(ctx, network, id, confirm)
 	if err != nil {
 		return d, nil, err
 	}
