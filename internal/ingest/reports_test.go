@@ -194,7 +194,7 @@ func TestWebhookErrorHidesURL(t *testing.T) {
 		w.WriteHeader(http.StatusInternalServerError)
 	}))
 	defer failing.Close()
-	r := &Reporter{}
+	r := &Reporter{WebhookAllow: loopbackNets(t)}
 	for _, base := range []string{refused.URL, failing.URL} {
 		hook := base + "/services/path-secret?token=query-secret"
 		err := r.post(context.Background(), hook, Alert{Rule: 1, State: "firing"})
@@ -223,7 +223,7 @@ func TestWebhookNoRedirect(t *testing.T) {
 		http.Redirect(w, req, target.URL+"/elsewhere", http.StatusTemporaryRedirect)
 	}))
 	defer hook.Close()
-	err := (&Reporter{}).post(context.Background(), hook.URL+"/hook", Alert{Rule: 1, State: "firing"})
+	err := (&Reporter{WebhookAllow: loopbackNets(t)}).post(context.Background(), hook.URL+"/hook", Alert{Rule: 1, State: "firing"})
 	if n := hits.Load(); n != 0 {
 		t.Errorf("the redirect was followed: %d requests to its target", n)
 	}
@@ -248,7 +248,7 @@ func TestWebhookTime(t *testing.T) {
 	}))
 	defer hook.Close()
 	defer close(release)
-	r := &Reporter{Store: s}
+	r := &Reporter{Store: s, WebhookAllow: loopbackNets(t)}
 	dir := t.TempDir()
 	if res, err := r.Files(ctx, []string{writeReport(t, dir, "r00.json", onNetwork(0, 2))}); err != nil || res[0].Outcome != Added {
 		t.Fatalf("first report: %+v %v", res, err)

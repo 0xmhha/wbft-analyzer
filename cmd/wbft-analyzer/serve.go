@@ -22,7 +22,7 @@ import (
 	"github.com/0xmhha/wbft-analyzer/internal/web"
 )
 
-const serveUsage = `Usage: wbft-analyzer serve --db DSN [--listen 127.0.0.1:8080] [--auth token]
+const serveUsage = `Usage: wbft-analyzer serve --db DSN [--listen 127.0.0.1:8080] [--auth token] [--webhook-allow NETS]
 
 Serves the REST API under /v1: networks, inspector reports with their
 results and observations, observation trends, alert rules and alerts.
@@ -40,6 +40,12 @@ other address it needs --auth token: every request must then carry
 from $WBFT_ANALYZER_TOKEN. The server speaks plain HTTP; put a TLS proxy in
 front of it when it is reached over a network.
 
+The webhooks of the alert rules are posted to public addresses only, not
+through an HTTP proxy of the environment and without following redirects.
+--webhook-allow names the networks beside them that webhooks may reach,
+for a receiver on a private network or on this machine: a comma-separated
+list of CIDR prefixes or addresses, such as 10.20.0.0/16,127.0.0.1.
+
 Exit codes: 0 stopped by a signal, 64 usage error, 69 the database is
 unavailable or --auth oidc (not available yet), 70 the server failed.
 `
@@ -53,11 +59,17 @@ func runServe(args []string, _, stderr io.Writer) int {
 	scenarioSources := fs.String("scenario-sources", "", "private network scenario source configuration")
 	sources := fs.String("reexec-sources", "", "private replay source configuration; enables bounded HTTP jobs")
 	auth := fs.String("auth", "", `authentication: "token" (bearer token from $WBFT_ANALYZER_TOKEN)`)
+	webhookAllow := fs.String("webhook-allow", "", "networks beside public addresses that webhooks may reach (comma-separated CIDR)")
 	if err := fs.Parse(args); err != nil {
 		return exitUsage
 	}
 	if *dsn == "" || fs.NArg() != 0 {
 		fs.Usage()
+		return exitUsage
+	}
+	allow, err := ingest.ParseNets(*webhookAllow)
+	if err != nil {
+		fmt.Fprintf(stderr, "wbft-analyzer serve: --webhook-allow: %v\n", err)
 		return exitUsage
 	}
 	var token string
@@ -129,7 +141,7 @@ func runServe(args []string, _, stderr io.Writer) int {
 
 	log := slog.New(slog.NewTextHandler(stderr, nil))
 	srv := &http.Server{
-		Handler: (&api.Server{Scenarios: scenarios, Jobs: jobs, Store: s, Reporter: &ingest.Reporter{Store: s}, Token: token, Log: log,
+		Handler: (&api.Server{Scenarios: scenarios, Jobs: jobs, Store: s, Reporter: &ingest.Reporter{Store: s, WebhookAllow: allow}, Token: token, Log: log,
 			Web: web.Handler()}).Handler(),
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       2 * time.Minute,
