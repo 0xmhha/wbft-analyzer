@@ -265,6 +265,9 @@ func TestTrendsAndAlerts(t *testing.T) {
 		`{"rules": [{"kind": "late_seal", "window": 2, "mode": "absolute", "threshold": 1, "webhook": "file:///etc/passwd"}]}`,
 		`{"rules": [{"kind": "late_seal", "window": 2, "mode": "absolute", "threshold": 1, "webhook": "http://u:p@host/"}]}`,
 		`{"rules": [{"kind": "late_seal", "window": 2, "mode": "absolute", "threshold": 1, "extra": true}]}`,
+		// The store keeps windows as 32-bit integers.
+		`{"rules": [{"kind": "late_seal", "window": 2147483648, "mode": "absolute", "threshold": 1}]}`,
+		`{"rules": [{"kind": "late_seal", "window": 1, "baseline": 2147483648, "mode": "relative", "threshold": 1}]}`,
 	} {
 		if code := put(bad, &raw); code != 400 {
 			t.Errorf("%s: %d %s", bad, code, raw)

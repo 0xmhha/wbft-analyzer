@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"math"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -510,6 +511,10 @@ func (s *Server) putAlertRules(w http.ResponseWriter, r *http.Request) {
 		}
 		if a.Baseline < 0 {
 			writeError(w, http.StatusBadRequest, fmt.Sprintf("rules[%d]: the baseline is negative", i))
+			return
+		}
+		if a.Window > math.MaxInt32 || a.Baseline > math.MaxInt32 { // the store's integer columns
+			writeError(w, http.StatusBadRequest, fmt.Sprintf("rules[%d]: the window and the baseline are at most %d points", i, math.MaxInt32))
 			return
 		}
 		webhook := stored[a.ID] // "" for no ID or another one
