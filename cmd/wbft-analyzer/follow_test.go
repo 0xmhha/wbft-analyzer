@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/0xmhha/wbft-analyzer/internal/store"
 	"github.com/jackc/pgx/v5"
 )
 
@@ -28,8 +29,10 @@ func TestFollowRejectsUnsafeScopesBeforeConnecting(t *testing.T) {
 	}
 }
 
-// followDSN is the test database on a schema of its own, dropped when the
-// test ends.
+// followDSN is the test database on a migrated schema of its own, dropped
+// when the test ends. The schema is migrated here, not by the follow: the
+// follow's --duration bounds its database setup too, and a short test run
+// on a loaded machine could spend it migrating.
 func followDSN(t *testing.T) string {
 	t.Helper()
 	dsn := os.Getenv("WBFT_ANALYZER_TEST_DSN")
@@ -60,6 +63,14 @@ func followDSN(t *testing.T) string {
 	q := u.Query()
 	q.Set("search_path", schema)
 	u.RawQuery = q.Encode()
+	s, err := store.Open(ctx, u.String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	if _, err := s.Migrate(ctx); err != nil {
+		t.Fatal(err)
+	}
 	return u.String()
 }
 
