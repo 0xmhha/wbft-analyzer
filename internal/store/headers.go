@@ -43,6 +43,19 @@ func (s *Store) Datasets(ctx context.Context, networkID int64) ([]Dataset, error
 	return s.DatasetsByKind(ctx, networkID)
 }
 
+// NetworkDatasets returns the datasets of the network among ids, by ID, as
+// Datasets lists them. An ID of another network's dataset, or of no
+// dataset, is left out. It reads those datasets only, where a check
+// against Datasets reads every dataset of the network: two per batch of a
+// follow.
+func (s *Store) NetworkDatasets(ctx context.Context, networkID int64, ids ...int64) ([]Dataset, error) {
+	r, err := s.pool.Query(ctx, `SELECT `+datasetColumns+` FROM datasets WHERE network_id=$1 AND id=ANY($2) ORDER BY id`, networkID, ids)
+	if err != nil {
+		return nil, err
+	}
+	return collect(r, scanDataset)
+}
+
 // DatasetsByKind filters by any of the kinds before computing per-dataset
 // node metadata. No kind preserves the complete listing used by dataset
 // management.

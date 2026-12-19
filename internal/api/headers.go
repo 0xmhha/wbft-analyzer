@@ -64,18 +64,12 @@ func (s *Server) headers(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if d != nil {
-		ds, err := s.Store.Datasets(r.Context(), n.ID)
+		ds, err := s.Store.NetworkDatasets(r.Context(), n.ID, *d)
 		if err != nil {
 			s.fail(w, r, err)
 			return
 		}
-		found := false
-		for _, x := range ds {
-			if x.ID == *d {
-				found = true
-			}
-		}
-		if !found {
+		if len(ds) == 0 {
 			writeError(w, 404, "dataset does not belong to this network")
 			return
 		}

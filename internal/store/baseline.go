@@ -28,7 +28,7 @@ func (s *Store) RoundBaseline(ctx context.Context, network int64, ids []int64, f
 		return baseline.Summary{}, ErrBaseline
 	}
 	out := baseline.Summary{From: from, To: to, Expected: span.Int64(), Runs: []baseline.Run{}, Comparisons: []baseline.Comparison{}, Method: "per-node/profile claims deduplicated by height; rates use known claims; independent runs have equal weight; unbiased sample variance (n-1); missing/unknown are separate; no network-decision pooling"}
-	datasets, err := s.Datasets(ctx, network)
+	datasets, err := s.NetworkDatasets(ctx, network, ids...)
 	if err != nil {
 		return out, err
 	}

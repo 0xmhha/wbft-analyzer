@@ -35,7 +35,7 @@ func (s *Store) PhaseActivationComparison(ctx context.Context, network, dataset,
 	if key == "" || len(key) > 128 || before < 1 || after < 1 || before > 100000 || after > 100000 {
 		return out, ErrPhaseActivation
 	}
-	datasets, err := s.Datasets(ctx, network)
+	datasets, err := s.NetworkDatasets(ctx, network, dataset, captureID)
 	if err != nil {
 		return out, err
 	}

@@ -47,7 +47,7 @@ func (s *Server) lookupDataset(w http.ResponseWriter, r *http.Request, kind stri
 		writeError(w, 400, "invalid dataset ID")
 		return store.Dataset{}, false
 	}
-	ds, err := s.Store.Datasets(r.Context(), n.ID)
+	ds, err := s.Store.NetworkDatasets(r.Context(), n.ID, id)
 	if err != nil {
 		s.fail(w, r, err)
 		return store.Dataset{}, false
