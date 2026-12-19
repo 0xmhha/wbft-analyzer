@@ -88,6 +88,9 @@
           "webhook": {
             "type": "string"
           },
+          "webhook_origin": {
+            "type": "string"
+          },
           "window": {
             "format": "int64",
             "type": "integer"
@@ -99,7 +102,6 @@
           "mode",
           "node",
           "threshold",
-          "webhook",
           "window"
         ],
         "type": "object"
@@ -17769,7 +17771,7 @@
             "description": "the request failed"
           }
         },
-        "summary": "Replace the alert rules of a network; a rule equal to a stored one keeps its ID and state, IDs in the body are ignored."
+        "summary": "Replace the alert rules of a network; a rule equal to a stored one keeps its ID and state, and a rule without webhook keeps that of the stored rule its ID names. Answers give a webhook's origin only."
       }
     },
     "/v1/networks/{net}/datasets": {

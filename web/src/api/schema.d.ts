@@ -64,7 +64,7 @@ export interface paths {
         };
         /** The alert rules of a network. */
         get: operations["listAlertRules"];
-        /** Replace the alert rules of a network; a rule equal to a stored one keeps its ID and state, IDs in the body are ignored. */
+        /** Replace the alert rules of a network; a rule equal to a stored one keeps its ID and state, and a rule without webhook keeps that of the stored rule its ID names. Answers give a webhook's origin only. */
         put: operations["replaceAlertRules"];
         post?: never;
         delete?: never;
@@ -1502,7 +1502,8 @@ export interface components {
             node: string;
             /** Format: double */
             threshold: number;
-            webhook: string;
+            webhook?: string;
+            webhook_origin?: string;
             /** Format: int64 */
             window: number;
         };
