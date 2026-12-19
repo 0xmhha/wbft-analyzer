@@ -98,7 +98,15 @@ func (s *Store) beginDatasetLease(ctx context.Context, k NetworkKey, name, kind 
 	}
 	// Dataset locks use dedicated sessions, leaving the write pool available
 	// when multiple follow streams import batches concurrently.
-	conn, err := pgx.ConnectConfig(ctx, s.pool.Config().ConnConfig.Copy())
+	cfg := s.pool.Config().ConnConfig.Copy()
+	// The lock lives as long as this session. Ask the server to probe the
+	// session after a minute of silence, so that a collector whose host or
+	// network is lost without closing the connection frees the dataset in
+	// about 90 s rather than after the operating system default (2 hours).
+	for k, v := range map[string]string{"tcp_keepalives_idle": "60", "tcp_keepalives_interval": "10", "tcp_keepalives_count": "3"} {
+		cfg.RuntimeParams[k] = v
+	}
+	conn, err := pgx.ConnectConfig(ctx, cfg)
 	if err != nil {
 		return Dataset{}, nil, nil, err
 	}
