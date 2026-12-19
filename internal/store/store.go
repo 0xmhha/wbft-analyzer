@@ -305,13 +305,15 @@ func nonNil(s []string) []string {
 // Series returns the trend points of a network for a kind and node (empty
 // for all nodes), in report time order.
 func (s *Store) Series(ctx context.Context, networkID int64, kind, node string) ([]TrendPoint, error) {
-	rows, err := s.pool.Query(ctx, `SELECT report_id, at, kind, node, rate FROM trend_points
-		WHERE network_id = $1 AND kind = $2 AND node = $3 ORDER BY at, report_id`, networkID, kind, node)
+	rows, err := s.pool.Query(ctx, seriesQuery, networkID, kind, node)
 	if err != nil {
 		return nil, fmt.Errorf("store: %w", err)
 	}
 	return collect(rows, scanTrendPoint)
 }
+
+const seriesQuery = `SELECT report_id, at, kind, node, rate FROM trend_points
+	WHERE network_id = $1 AND kind = $2 AND node = $3 ORDER BY at, report_id`
 
 // SeriesBetween is Series limited to the points with from <= At <= to.
 // Times are compared as written; reports write them in RFC 3339 UTC, the
@@ -367,38 +369,65 @@ func (s *Store) AlertRules(ctx context.Context, networkID int64) ([]AlertRule, e
 	return collect(rows, scanAlertRule)
 }
 
-// SetAlert records the state of a rule and returns the state before
-// ("" for a rule never evaluated); the change time moves only when the
-// state changes. Evaluations of a rule are recorded in turn: each holds
-// the rule's row, which exists before the rule's first state does, so
-// that two first evaluations do not both see no state before. A rule
-// deleted meanwhile (its network's rules replaced) is ErrNotFound.
-func (s *Store) SetAlert(ctx context.Context, ruleID int64, state string, recent, baseline float64) (before string, err error) {
+// AlertValue is the evaluated state of an alert rule.
+type AlertValue struct {
+	State    string
+	Recent   float64
+	Baseline float64
+}
+
+// EvaluateAlert records the state of a rule that eval gives for the
+// rule's trend points (Series) and returns the state before ("" for a rule
+// never evaluated) and the one recorded; the change time moves only when
+// the state changes. An error of eval is returned as it is.
+//
+// Evaluations of a rule run in turn: each holds the rule's row, which
+// exists before the rule's first state does, and reads the points once it
+// holds it. A later evaluation thus sees the state an earlier one
+// recorded, and every point stored before it, so that no evaluation
+// records a state older than the one it replaces. A rule deleted
+// meanwhile (its network's rules replaced) is ErrNotFound.
+func (s *Store) EvaluateAlert(ctx context.Context, r AlertRule, eval func([]TrendPoint) (AlertValue, error)) (before string,
+	v AlertValue, err error) {
+	var evalErr error
 	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		held, err := tx.Exec(ctx, `SELECT id FROM alert_rules WHERE id = $1 FOR UPDATE`, ruleID)
+		held, err := tx.Exec(ctx, `SELECT id FROM alert_rules WHERE id = $1 FOR UPDATE`, r.ID)
 		if err != nil {
 			return err
 		}
 		if held.RowsAffected() == 0 {
 			return ErrNotFound
 		}
-		err = tx.QueryRow(ctx, `SELECT state FROM alerts WHERE rule_id = $1`, ruleID).Scan(&before)
+		rows, err := tx.Query(ctx, seriesQuery, r.NetworkID, r.Kind, r.Node)
+		if err != nil {
+			return err
+		}
+		points, err := pgx.CollectRows(rows, scanTrendPoint)
+		if err != nil {
+			return err
+		}
+		if v, evalErr = eval(points); evalErr != nil {
+			return evalErr
+		}
+		err = tx.QueryRow(ctx, `SELECT state FROM alerts WHERE rule_id = $1`, r.ID).Scan(&before)
 		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 			return err
 		}
 		_, err = tx.Exec(ctx, `INSERT INTO alerts (rule_id, state, recent, baseline) VALUES ($1, $2, $3, $4)
 			ON CONFLICT (rule_id) DO UPDATE SET state = EXCLUDED.state, recent = EXCLUDED.recent, baseline = EXCLUDED.baseline,
 			changed_at = CASE WHEN alerts.state = EXCLUDED.state THEN alerts.changed_at ELSE now() END`,
-			ruleID, state, recent, baseline)
+			r.ID, v.State, v.Recent, v.Baseline)
 		return err
 	})
-	if errors.Is(err, ErrNotFound) {
-		return "", err
+	switch {
+	case evalErr != nil:
+		return "", AlertValue{}, evalErr
+	case errors.Is(err, ErrNotFound):
+		return "", AlertValue{}, err
+	case err != nil:
+		return "", AlertValue{}, fmt.Errorf("store: %w", err)
 	}
-	if err != nil {
-		return "", fmt.Errorf("store: %w", err)
-	}
-	return before, nil
+	return before, v, nil
 }
 
 func evidenceJSON(b json.RawMessage) json.RawMessage {

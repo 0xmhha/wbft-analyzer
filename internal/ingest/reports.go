@@ -223,31 +223,29 @@ func (r *Reporter) evaluate(ctx context.Context, networkID int64) ([]Alert, erro
 	var out []Alert
 	var hooks []string // the webhook of out[i], "" for none
 	for _, rule := range rules {
-		series, err := r.Store.Series(ctx, networkID, rule.Kind, rule.Node)
-		if err != nil {
-			return nil, err
-		}
-		ps := make([]trends.Point, len(series))
-		for i, p := range series {
-			ps[i] = trends.Point{Report: p.Report, At: p.At, Kind: p.Kind, Node: p.Node, Rate: p.Rate}
-		}
 		tr := trends.Rule{Kind: rule.Kind, Node: rule.Node, Window: rule.Window, Baseline: rule.Baseline, Mode: trends.Mode(rule.Mode),
 			Threshold: rule.Threshold}
-		e, err := tr.Evaluate(ps)
-		if err != nil {
-			return nil, fmt.Errorf("ingest: rule %d: %w", rule.ID, err)
-		}
-		before, err := r.Store.SetAlert(ctx, rule.ID, string(e.State), e.Recent, e.Baseline)
+		before, e, err := r.Store.EvaluateAlert(ctx, rule, func(series []store.TrendPoint) (store.AlertValue, error) {
+			ps := make([]trends.Point, len(series))
+			for i, p := range series {
+				ps[i] = trends.Point{Report: p.Report, At: p.At, Kind: p.Kind, Node: p.Node, Rate: p.Rate}
+			}
+			e, err := tr.Evaluate(ps)
+			if err != nil {
+				return store.AlertValue{}, fmt.Errorf("ingest: rule %d: %w", rule.ID, err)
+			}
+			return store.AlertValue{State: string(e.State), Recent: e.Recent, Baseline: e.Baseline}, nil
+		})
 		if errors.Is(err, store.ErrNotFound) {
 			continue // the network's rules were replaced meanwhile
 		}
 		if err != nil {
 			return nil, err
 		}
-		if before == string(e.State) {
+		if before == e.State {
 			continue
 		}
-		a := Alert{Rule: rule.ID, Network: networkID, Kind: rule.Kind, Node: rule.Node, Before: before, State: string(e.State),
+		a := Alert{Rule: rule.ID, Network: networkID, Kind: rule.Kind, Node: rule.Node, Before: before, State: e.State,
 			Recent: e.Recent, Baseline: e.Baseline}
 		out = append(out, a)
 		hooks = append(hooks, rule.Webhook)
