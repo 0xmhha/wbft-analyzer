@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/0xmhha/wbft-analyzer/internal/source/domainprofile"
+	"github.com/0xmhha/wbft-analyzer/internal/source/restorerecord"
 	"github.com/0xmhha/wbft/types"
 	"io"
 	"strconv"
@@ -68,6 +69,9 @@ func readJournalRaw(ctx context.Context, p Prepared, chain, genesis string, emit
 		if e != nil {
 			if domainprofile.Unsupported(e) {
 				return s, domainprofile.ErrUnsupported
+			}
+			if e = restorerecord.Check(p.Input.Path, pos, e); errors.Is(e, restorerecord.ErrVersion) {
+				return s, e
 			}
 			return s, errors.New("journal damaged or incomplete; readable prefix retained")
 		}

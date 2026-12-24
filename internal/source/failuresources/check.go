@@ -11,6 +11,7 @@ import (
 	"github.com/0xmhha/wbft-analyzer/internal/source/messages"
 
 	"github.com/0xmhha/wbft-analyzer/internal/source/jsonmeta"
+	"github.com/0xmhha/wbft-analyzer/internal/source/restorerecord"
 	"github.com/0xmhha/wbft/observe/journal"
 )
 
@@ -59,12 +60,15 @@ func Check(ctx context.Context, directory string, limits journal.ReceiveFailureL
 		if err := ctx.Err(); err != nil {
 			return journal.ReceiveFailureCheck{}, err
 		}
-		record, err := reader.Next()
+		record, at, err := reader.NextAt()
 		if err == nil {
 			err = domainprofile.Record(record)
 		}
 		if domainprofile.Unsupported(err) {
 			return journal.ReceiveFailureCheck{Status: "unavailable", Reason: "unsupported_source_profile", PhysicalStatus: "unavailable", Scope: "original_failure_checks_bounded_cache_and_inbox_consumption", ScheduleStatus: "unavailable"}, nil
+		}
+		if errors.Is(restorerecord.Check(directory, at, err), restorerecord.ErrVersion) {
+			return journal.ReceiveFailureCheck{Status: "unavailable", Reason: restorerecord.Issue, PhysicalStatus: "unavailable", Scope: "original_failure_checks_bounded_cache_and_inbox_consumption", ScheduleStatus: "unavailable"}, nil
 		}
 		if errors.Is(err, io.EOF) {
 			result, checkErr = journal.CheckReceiveFailureSources(records, limits)

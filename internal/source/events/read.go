@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"math/big"
 	"strconv"
 	"strings"
@@ -62,7 +63,7 @@ func Read(ctx context.Context, r io.Reader, node, input string, emit func(logs.E
 			continue
 		}
 		m, err := object(raw)
-		if err != nil || check.Validate(raw) != nil {
+		if err != nil || check.Validate(raw) != nil && !observationUnavailable(check, m) {
 			stats.Malformed++
 			continue
 		}
@@ -177,6 +178,21 @@ func Read(ctx context.Context, r io.Reader, node, input string, emit func(logs.E
 	}
 	stats.SHA256 = hex.EncodeToString(h.Sum(nil))
 	return stats, nil
+}
+
+// observationUnavailable reports whether m is the HEALTH record of a node that
+// cannot check or build blocks any more. The core writes this condition, but
+// the schema does not list it; the rest of the record must follow the schema.
+// Only a HEALTH record is valid with the listed condition that stands in.
+func observationUnavailable(check *schema.Schema, m map[string]json.RawMessage) bool {
+	var what string
+	if json.Unmarshal(m["what"], &what) != nil || what != "observation_unavailable" {
+		return false
+	}
+	listed := maps.Clone(m)
+	listed["what"] = json.RawMessage(`"consensus_halted"`)
+	raw, err := json.Marshal(listed)
+	return err == nil && check.Validate(raw) == nil
 }
 
 // identityError says which node to declare for an input that is declared with
@@ -371,7 +387,7 @@ func Metadata(m map[string]json.RawMessage) map[string]any {
 		delete(out, "what")
 		switch what {
 		case "head_mismatch", "peer_inbound_overflow", "peer_inbound_disconnect", "privval_refusal", "sign_floor_skip",
-			"snapshot_missing_at_preprepare", "snapshot_missing_at_local_reproposal", "snapshot_missing_at_head", "consensus_halted", "disconnect", "same_block_transitions", "future_proposal_wait_exceeded", "epoch_candidates_excluded":
+			"snapshot_missing_at_preprepare", "snapshot_missing_at_local_reproposal", "snapshot_missing_at_head", "consensus_halted", "disconnect", "same_block_transitions", "future_proposal_wait_exceeded", "epoch_candidates_excluded", "observation_unavailable":
 			out["what"] = what
 		}
 		var height string
