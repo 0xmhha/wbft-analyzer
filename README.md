@@ -614,6 +614,12 @@ write-ahead log. Its `NODE_START` keeps the head as `app_behind_head` and the
 last height the log ended as `app_behind_wal_last_end`; the event view shows
 both with the other fields of the selected event.
 
+A `HEALTH` record with `observation_unavailable` means that the node cannot check
+or build blocks any more until it is started again. The event schema of the core
+does not list this condition, but the reader accepts it. The event view shows the
+condition without the error text of the node, which can hold a local path; the
+log of the node has the cause.
+
 Such a run records the zero address as its node. If it is appended to the
 event file of a validator, declare the address of the validator as the node of
 the input. A run with the zero address is then read as a run of that node
@@ -2582,6 +2588,20 @@ and unsupported restored prefixes remain unavailable. No physical delivery,
 verification CPU saving, or functional replay is certified. General message
 projection and reexecution require this dedicated source check for the new
 profile; they never turn a cache hit into an executed check or acceptance.
+
+### Restore records of several runs
+
+A node that starts several times within one height can restore the messages of
+several runs. A journal with restore sources then has a restore record of the
+second version. `retry-sources` and `receive-failures` read it as they read the
+first version. The core plan reads all steps and reports
+`runtime_sources_require_dedicated_check`: message projection and reexecution
+have no model for these sources, but the journal is not damaged.
+
+A restore record of a later version than this analyzer knows is reported as
+`unknown_restore_record_version`, and the two source checks return `unavailable`
+(exit 69). No result is derived from such a record; the core plan keeps the steps
+before it as not possible. Use an analyzer that knows the version.
 
 ### Epoch information presence policy
 

@@ -19,6 +19,7 @@ import (
 
 	"github.com/0xmhha/wbft-analyzer/internal/source/logs"
 	"github.com/0xmhha/wbft-analyzer/internal/source/messages"
+	"github.com/0xmhha/wbft-analyzer/internal/source/restorerecord"
 	"github.com/0xmhha/wbft/codec"
 	"github.com/0xmhha/wbft/conformance/sim"
 	"github.com/0xmhha/wbft/consensus"
@@ -90,7 +91,7 @@ func Inspect(ctx context.Context, p messages.Prepared, chain, chainID, genesis s
 		if err = ctx.Err(); err != nil {
 			return out, err
 		}
-		rec, e := rd.Next()
+		rec, pos, e := rd.NextAt()
 		if e == nil {
 			e = domainprofile.Record(rec)
 		}
@@ -98,7 +99,7 @@ func Inspect(ctx context.Context, p messages.Prepared, chain, chainID, genesis s
 			break
 		}
 		if e != nil {
-			out.JournalIssue = sourceIssue(e)
+			out.JournalIssue = sourceIssue(restorerecord.Check(p.Input.Path, pos, e))
 			break
 		}
 		ordinal++
@@ -175,7 +176,7 @@ func Inspect(ctx context.Context, p messages.Prepared, chain, chainID, genesis s
 			break
 		}
 		if e != nil {
-			out.JournalIssue = sourceIssue(e)
+			out.JournalIssue = sourceIssue(restorerecord.Check(p.Input.Path, pos, e))
 			break
 		}
 		ordinal++
@@ -471,6 +472,12 @@ func sourceIssue(err error) string {
 	}
 	if errors.Is(err, domainprofile.ErrInvalid) {
 		return "inconsistent_source_profile"
+	}
+	if errors.Is(err, restorerecord.ErrVersion) {
+		return restorerecord.Issue
+	}
+	if messages.RuntimeSource(err) {
+		return "runtime_sources_require_dedicated_check"
 	}
 	return "damaged_journal"
 }

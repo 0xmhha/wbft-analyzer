@@ -9,6 +9,7 @@ import (
 	"io"
 
 	"github.com/0xmhha/wbft-analyzer/internal/source/jsonmeta"
+	"github.com/0xmhha/wbft-analyzer/internal/source/restorerecord"
 	"github.com/0xmhha/wbft/observe/journal"
 )
 
@@ -42,12 +43,15 @@ func Check(ctx context.Context, directory string, limits journal.RetrySourceLimi
 		if err := ctx.Err(); err != nil {
 			return journal.RetrySourceCheck{}, err
 		}
-		record, err := reader.Next()
+		record, at, err := reader.NextAt()
 		if err == nil {
 			err = domainprofile.Record(record)
 		}
 		if domainprofile.Unsupported(err) {
 			return journal.RetrySourceCheck{Status: "unavailable", Reason: "unsupported_source_profile", PhysicalStatus: "unavailable", Scope: "original_retry_owner_timer_signer_wal_cache_bindings"}, nil
+		}
+		if errors.Is(restorerecord.Check(directory, at, err), restorerecord.ErrVersion) {
+			return journal.RetrySourceCheck{Status: "unavailable", Reason: restorerecord.Issue, PhysicalStatus: "unavailable", Scope: "original_retry_owner_timer_signer_wal_cache_bindings"}, nil
 		}
 		if errors.Is(err, io.EOF) {
 			return journal.CheckRoundChangeRetrySources(records, limits)

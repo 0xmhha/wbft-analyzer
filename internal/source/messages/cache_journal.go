@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/0xmhha/wbft-analyzer/internal/source/domainprofile"
+	"github.com/0xmhha/wbft-analyzer/internal/source/restorerecord"
 	"io"
 	"os"
 	"strconv"
@@ -26,6 +27,18 @@ var ErrRetrySource = errors.New("round-change retry sources require the dedicate
 
 // ErrValidatorStartRestoreSource preserves an explicitly unavailable restore profile.
 var ErrValidatorStartRestoreSource = errors.New("validator-start restore requires an unavailable independent model")
+
+// RuntimeSource reports whether err refuses a sound journal only because its
+// source records need a runtime model that this import does not have.
+func RuntimeSource(err error) bool {
+	for _, source := range []error{errAppQueueSource, errInboxSource, errInternalSource, errSelectionSource, errReceiveDispatchSource, errWALReadSource, errRestoreSource,
+		errSignerSource, errSignerCallSource, errRuntimeSource, errApplicationSource, errFinalizeSource} {
+		if errors.Is(err, source) {
+			return true
+		}
+	}
+	return false
+}
 
 // Application queue metadata needs a separate runtime model.
 var errAppQueueSource = errors.New("application queue sources require an explicit runtime model")
@@ -347,7 +360,7 @@ func readJournal(ctx context.Context, p Prepared, chain, genesis string, emit fu
 		}
 		return encoder.Encode(r)
 	})
-	if domainprofile.Unsupported(readErr) || errors.Is(readErr, domainprofile.ErrInvalid) || errors.Is(readErr, ErrValidatorStartRestoreSource) || errors.Is(readErr, ErrReceiveFailureSource) || errors.Is(readErr, ErrRetrySource) || errors.Is(readErr, errRuntimeSource) || errors.Is(readErr, errCacheFrameSource) || errors.Is(readErr, errSyncSource) || errors.Is(readErr, errAppQueueSource) || errors.Is(readErr, errFinalizeSource) || errors.Is(readErr, errInboxSource) || errors.Is(readErr, errInternalSource) || errors.Is(readErr, errSelectionSource) || errors.Is(readErr, errReceiveDispatchSource) || errors.Is(readErr, errWALReadSource) || errors.Is(readErr, errRestoreSource) || errors.Is(readErr, errSignerSource) || errors.Is(readErr, errSignerCallSource) || errors.Is(readErr, errApplicationSource) {
+	if domainprofile.Unsupported(readErr) || errors.Is(readErr, domainprofile.ErrInvalid) || errors.Is(readErr, ErrValidatorStartRestoreSource) || errors.Is(readErr, ErrReceiveFailureSource) || errors.Is(readErr, ErrRetrySource) || errors.Is(readErr, errCacheFrameSource) || errors.Is(readErr, errSyncSource) || errors.Is(readErr, restorerecord.ErrVersion) || RuntimeSource(readErr) {
 		return Stats{}, readErr
 	}
 	if len(rows) > 0 {
