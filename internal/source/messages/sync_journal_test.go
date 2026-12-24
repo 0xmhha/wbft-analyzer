@@ -20,7 +20,7 @@ func syntheticSyncJournal(t *testing.T, mode string) string {
 	if mode == "future-capability" {
 		id.Core.SyncTrace = journal.SyncTraceGapVersion + 1
 	}
-	if mode == "gap-capability" {
+	if mode == "gap-capability" || mode == "limited-first-stop" {
 		id.Core.SyncTrace = journal.SyncTraceGapVersion
 	}
 	w, err := journal.Open(journal.Options{Dir: dir, Synchronous: true}, id)
@@ -43,6 +43,10 @@ func syntheticSyncJournal(t *testing.T, mode string) string {
 	case "gap-capability":
 		w.Put(journal.Record{Body: &journal.SyncRec{Stage: "requested", Request: 1, Syncing: true, Gap: 64, GapKnown: true}})
 		w.Put(journal.Record{Body: &journal.SyncRec{Stage: "processed", Request: 1, Operation: 1, Syncing: true, FirstBefore: true, FirstAfter: true, RunningBefore: true, Action: "stop", EventsAvailable: true, EventBefore: 9, EventAfter: 10, Gap: 64, GapKnown: true, Reason: "resync_gap", MinGap: 32, MaxStallMs: 30000}})
+	case "limited-first-stop":
+		w.Put(journal.Record{Body: &journal.SyncRec{Stage: "requested", Request: 1, Syncing: true}})
+		w.Put(journal.Record{Body: &journal.SyncRec{Stage: "processed", Request: 1, Operation: 1, Syncing: true, RunningBefore: true, Action: "stop", EventsAvailable: true, EventBefore: 9, EventAfter: 10, MaxStallMs: 30000}})
+		w.Put(journal.Record{Body: &journal.SyncRec{Stage: "processed", Request: 1, Operation: 2, Syncing: true, RunningAfter: true, Action: "start", EventsAvailable: true, EventBefore: 10, EventAfter: 12, Reason: "resync_stall", MaxStallMs: 30000}})
 	case "gap-fields-without-capability":
 		w.Put(journal.Record{Body: &journal.SyncRec{Stage: "requested", Request: 1, Syncing: true, Gap: 64, GapKnown: true}})
 	case "exhausted-identity":
@@ -127,6 +131,26 @@ func TestSyncJournalReadsTheGapVersionDeclaration(t *testing.T) {
 	}
 	if len(rows) != 3 || rows[0].SyncTrace == nil || rows[0].SyncTrace.Version != "2" || rows[1].SyncControl == nil || rows[1].SyncControl.Stage != "requested" || rows[2].SyncControl == nil || rows[2].SyncControl.Action != "stop" || rows[2].SyncControl.EventBefore != "9" || rows[2].SyncControl.EventAfter != "10" {
 		t.Fatal("gap version source changed", rows)
+	}
+}
+
+// A node with limit_first_sync_stop declares version 2 too. The start after
+// its limit is a second handling of the request that stopped the core, with
+// the first-success guard still unset; both handlings keep their link to it.
+func TestSyncJournalReadsTheStartAfterALimitedFirstStop(t *testing.T) {
+	rows, _, err := readSyncFixture(t, syntheticSyncJournal(t, "limited-first-stop"), "journal")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != 4 || rows[0].SyncTrace == nil || rows[0].SyncTrace.Version != "2" || rows[0].SyncTrace.Requests != "1" || rows[0].SyncTrace.Operations != "2" {
+		t.Fatal("limited stop source changed", rows)
+	}
+	for i, action := range []string{"stop", "start"} {
+		c := rows[2+i].SyncControl
+		if c == nil || c.Stage != "processed" || c.Request != "1" || c.Action != action || *c.FirstBefore || *c.FirstAfter || *c.RunningAfter != (action == "start") ||
+			c.RequestSource == nil || !*c.RequestSource.Available {
+			t.Fatal("limited stop handling changed", action, rows[2+i])
+		}
 	}
 }
 

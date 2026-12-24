@@ -2073,8 +2073,9 @@ Log normalization version 2 discloses duplicate context fields on records outsid
 
 Message normalization version 14 reads WBFT sync trace versions 1 and 2 from
 raw journals and R01 exports. Version 2 is declared by a node that pauses its
-core during a resynchronisation; its sync records may carry the reported gap
-and the reason and limits of a pause. These fields are not retained, and a
+core during a resynchronisation or limits its stop before the first successful
+synchronisation; its sync records may carry the reported gap and the reason
+and limits of such a stop or start. These fields are not retained, and a
 version 1 journal that carries them is refused. Submitted notifications and actual node handling keep
 separate request/processing identities, original order and exact decimal
 counters. Repeated handling and superseded notifications remain visible. A

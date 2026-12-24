@@ -49,7 +49,7 @@ func TestRecordedNewerLocalBehaviorBitsAreAccepted(t *testing.T) {
 	}
 }
 
-// The three local behaviors added after the core revision that knew bits
+// The four local behaviors added after the core revision that knew bits
 // 25 to 30: a journal of a node with any of them is read when the core of
 // this build knows the bit.
 func TestRecordedLowSCanonicalAndLocalBadBlockBitsAreAccepted(t *testing.T) {
@@ -61,6 +61,7 @@ func TestRecordedLowSCanonicalAndLocalBadBlockBitsAreAccepted(t *testing.T) {
 		{"require_low_s_messages", 31},
 		{"require_canonical_round_changes", 32},
 		{"ignore_local_bad_blocks", 33},
+		{"limit_first_sync_stop", 34},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if got, ok := consensus.ParseImprovement(tc.name); !ok || uint(got) != tc.bit {
