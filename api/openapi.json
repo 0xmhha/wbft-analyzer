@@ -2844,6 +2844,40 @@
         ],
         "type": "object"
       },
+      "LogsRunWithoutSigner": {
+        "additionalProperties": false,
+        "properties": {
+          "first_line": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "from_t": {
+            "type": "string"
+          },
+          "last_line": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "run": {
+            "type": "string"
+          },
+          "stopped": {
+            "type": "boolean"
+          },
+          "to_t": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "first_line",
+          "from_t",
+          "last_line",
+          "run",
+          "stopped",
+          "to_t"
+        ],
+        "type": "object"
+      },
       "LogsStats": {
         "additionalProperties": false,
         "properties": {
@@ -2880,6 +2914,12 @@
           "out_of_profile_duplicate_context": {
             "format": "int64",
             "type": "integer"
+          },
+          "runs_without_signer": {
+            "items": {
+              "$ref": "#/components/schemas/LogsRunWithoutSigner"
+            },
+            "type": "array"
           },
           "sequence_gaps": {
             "format": "int64",
@@ -7861,6 +7901,9 @@
                 "type": "null"
               }
             ]
+          },
+          "without_signer": {
+            "type": "boolean"
           }
         },
         "required": [
@@ -7880,7 +7923,8 @@
           "state_source",
           "timers",
           "unmatched_timer_events",
-          "view"
+          "view",
+          "without_signer"
         ],
         "type": "object"
       },
@@ -14893,6 +14937,9 @@
           },
           "view_inferred": {
             "type": "boolean"
+          },
+          "without_signer": {
+            "type": "boolean"
           }
         },
         "required": [
@@ -16079,6 +16126,12 @@
           "node": {
             "type": "string"
           },
+          "runs_without_signer": {
+            "items": {
+              "$ref": "#/components/schemas/LogsRunWithoutSigner"
+            },
+            "type": "array"
+          },
           "sequence_gaps": {
             "format": "int64",
             "type": "integer"
@@ -16093,6 +16146,7 @@
           "levels",
           "monotonic_regressions",
           "node",
+          "runs_without_signer",
           "sequence_gaps",
           "wall_regressions"
         ],

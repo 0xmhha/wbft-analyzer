@@ -114,6 +114,7 @@ article pre { overflow: auto; max-height: 24rem; }
 .no-motion button { transition: none; }
 @media (prefers-reduced-motion: reduce) { .message-latency figure rect { animation: none; } .message-latency button { transition: none; } }
 
+.without-signer { border-left:4px solid #fb923c; padding-left:.6rem; overflow-wrap:anywhere; }
 .missing-cell { min-width: 2.5rem; border: 1px solid #555; }
 .missing-legend { display:flex; flex-wrap:wrap; gap:1rem; }
 .missing-legend span { padding:.3rem; }

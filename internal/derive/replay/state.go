@@ -35,6 +35,7 @@ type Counter struct {
 type State struct {
 	Node                 string             `json:"node"`
 	Run                  string             `json:"run"`
+	WithoutSigner        bool               `json:"without_signer"` // the run has no signer
 	Profile              string             `json:"profile"`
 	Online               *bool              `json:"online"`
 	EngineActive         *bool              `json:"engine_active"`
@@ -98,6 +99,7 @@ func Apply(s *State, e logs.Event) {
 		s.HeadKind = ""
 	}
 	s.Run = e.Run
+	s.WithoutSigner = e.WithoutSigner
 	s.Profile = e.Profile
 	s.Latest = &p
 	switch e.Record.Kind {

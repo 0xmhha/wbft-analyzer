@@ -32,9 +32,11 @@ func eventPhase(e logs.Event) string {
 
 // Legacy extra-seal entries record processing after consensus. They are weak
 // receipt evidence, not native outcomes or transport arrival timestamps.
+// messageEvent excludes runs without a signer: their records are never messages
+// of the validator that runs the node at other times.
 func messageEvent(e logs.Event) bool {
-	return e.Record.Kind == event.Send || e.Record.Kind == event.MsgOutcome ||
-		(e.Record.Src == "log" && e.Record.Kind == event.ExtraSeal)
+	return !e.WithoutSigner && (e.Record.Kind == event.Send || e.Record.Kind == event.MsgOutcome ||
+		(e.Record.Src == "log" && e.Record.Kind == event.ExtraSeal))
 }
 
 func eventSource(e logs.Event) Source {

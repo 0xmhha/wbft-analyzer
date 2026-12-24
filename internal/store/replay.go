@@ -39,7 +39,7 @@ func normalized(x LogEvent) (logs.Event, error) {
 	if source == "" {
 		source = "log"
 	}
-	return logs.Event{Record: event.Record{Kind: x.Kind, View: v, Src: source, Fields: f}, Mono: x.Mono, Node: x.Node, Input: x.Input, Run: x.Run, Wall: x.Wall, Profile: x.Profile, Level: x.Level, Line: x.Line, ViewInferred: x.ViewInferred}, nil
+	return logs.Event{Record: event.Record{Kind: x.Kind, View: v, Src: source, Fields: f}, Mono: x.Mono, Node: x.Node, Input: x.Input, Run: x.Run, Wall: x.Wall, Profile: x.Profile, Level: x.Level, Line: x.Line, ViewInferred: x.ViewInferred, WithoutSigner: x.WithoutSigner}, nil
 }
 
 type ReplayIndex struct {
@@ -231,6 +231,9 @@ type ReplayNode struct {
 	SequenceGaps    int64       `json:"sequence_gaps"`
 	MonoRegressions int64       `json:"monotonic_regressions"`
 	WallRegressions int64       `json:"wall_regressions"`
+
+	// RunsWithoutSigner are those that overlap the window.
+	RunsWithoutSigner []logs.RunWithoutSigner `json:"runs_without_signer"`
 }
 type ReplayWindow struct {
 	Events  []LogEvent   `json:"events"`
@@ -261,7 +264,7 @@ func (s *Store) ReplayWindow(ctx context.Context, dataset int64, from, to time.T
 		if err != nil {
 			return out, err
 		}
-		out.Nodes = append(out.Nodes, ReplayNode{Node: in.Node, Initial: initial, Levels: []string{}})
+		out.Nodes = append(out.Nodes, ReplayNode{Node: in.Node, Initial: initial, Levels: []string{}, RunsWithoutSigner: []logs.RunWithoutSigner{}})
 	}
 	rows, err := s.pool.Query(ctx, `SELECT event FROM log_events WHERE dataset_id=$1 AND axis_ns BETWEEN $2::numeric AND $3::numeric AND ($4='' OR node=$4) AND ($5='' OR axis_ns<$3::numeric OR (input_id,line)<=($5,$6)) ORDER BY axis_ns,input_id,line LIMIT 100001`, dataset, axisNS(from), axisNS(to), node, endInput, endLine)
 	if err != nil {
@@ -306,6 +309,16 @@ func (s *Store) ReplayWindow(ctx context.Context, dataset int64, from, to time.T
 				n.SequenceGaps += in.Stats.SequenceGaps
 				n.MonoRegressions += in.Stats.MonotonicRegressions
 				n.WallRegressions += in.Stats.ClockRegressions
+				for _, r := range in.Stats.RunsWithoutSigner {
+					first, e1 := time.Parse(time.RFC3339Nano, r.From)
+					last, e2 := time.Parse(time.RFC3339Nano, r.To)
+					if e1 != nil || e2 != nil {
+						return out, errors.New("stored run without a signer has no valid time")
+					}
+					if !last.Before(from) && !first.After(to) {
+						n.RunsWithoutSigner = append(n.RunsWithoutSigner, r)
+					}
+				}
 			}
 		}
 	}

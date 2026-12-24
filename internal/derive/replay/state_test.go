@@ -136,3 +136,24 @@ func TestBacklogDropOnlyRemovesQueuedEntries(t *testing.T) {
 		t.Fatal("drop without a reason kept the count exact")
 	}
 }
+
+func TestStateSaysThatTheRunHasNoSigner(t *testing.T) {
+	s := New("n")
+	start := func(run string, withoutSigner bool) {
+		e := record(event.NodeStart, 1, nil)
+		e.Run, e.WithoutSigner = run, withoutSigner
+		Apply(&s, e)
+	}
+	start("r1", false)
+	if s.WithoutSigner {
+		t.Fatal(s)
+	}
+	start("r2", true)
+	if !s.WithoutSigner || s.Node != "n" || s.Online == nil || !*s.Online || s.EngineActive != nil || s.View != nil {
+		t.Fatal(s)
+	}
+	start("r3", false)
+	if s.WithoutSigner {
+		t.Fatal(s)
+	}
+}

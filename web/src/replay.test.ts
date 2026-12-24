@@ -12,7 +12,7 @@ it("preserves the precise axis and full view without treating message view as no
 });
 it("local keyframes match full prefixes at arbitrary source positions",()=>{
  const events:Record[]=[base];for(let i=2;i<=6000;i++)events.push({...base,line:i,kind:"BACKLOG",fields:{op:"push"},t_wall:nsStamp(stampNs(base.t_wall)+BigInt(i))});
- const data:Window={version:"test",events,nodes:[{node:"n",initial:{state:empty("n"),keyframe:null,tail_records:0,version:"test"},levels:["events"],sequence_gaps:0,monotonic_regressions:0,wall_regressions:0}]};const model=new Projection(data);
+ const data:Window={version:"test",events,nodes:[{node:"n",initial:{state:empty("n"),keyframe:null,tail_records:0,version:"test"},levels:["events"],sequence_gaps:0,monotonic_regressions:0,wall_regressions:0,runs_without_signer:[]}]};const model=new Projection(data);
  for(let j=0;j<100;j++){const n=(j*127)%6001,s=empty("n");for(const e of events.slice(0,n))apply(s,e);expect(model.seek(n).n).toEqual(s)}
  expect(model.indexAt(stampNs(base.t_wall))).toBe(1);
 });
@@ -25,7 +25,7 @@ it("uses the one accepted message of a quorum step even when outcome is emitted 
 
 it("selects an exact source within equal timestamps and never invents a filtered point",()=>{
  const events:Record[]=[base,{...base,line:2},{...base,line:3}];
- const data:Window={version:"test",events,nodes:[{node:"n",initial:{state:empty("n"),keyframe:null,tail_records:0,version:"test"},levels:["events"],sequence_gaps:0,monotonic_regressions:0,wall_regressions:0}]};
+ const data:Window={version:"test",events,nodes:[{node:"n",initial:{state:empty("n"),keyframe:null,tail_records:0,version:"test"},levels:["events"],sequence_gaps:0,monotonic_regressions:0,wall_regressions:0,runs_without_signer:[]}]};
  const at=sourcePosition(new Projection(data),events[1]);expect(at.index).toBe(2);expect(at.selected?.line).toBe(2);expect(at.at).toBe(base.t_wall);
  const hidden=sourcePosition(new Projection(data),{...base,input:"other",node:"other"});expect(hidden.index).toBe(3);expect(hidden.selected).toBeNull();
 });

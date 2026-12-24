@@ -52,11 +52,15 @@ type attempt struct {
 
 // Derive consumes each input in original line order. Anchors cannot cross
 // node, input, engine run, height or round. A new round closes its predecessor.
+// A run without a signer takes no part in a round, so it has no phases.
 func Derive(events []logs.Event, f Filter) []Sample {
 	attempts := []*attempt{}
 	active := map[[2]string]*attempt{}
 	for i := range events {
 		e := &events[i]
+		if e.WithoutSigner {
+			continue
+		}
 		key := [2]string{e.Node, e.Input}
 		if e.Record.Kind == event.EngineStart || e.Record.Kind == event.EngineStop {
 			delete(active, key)

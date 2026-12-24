@@ -27,6 +27,9 @@ type LogEvent struct {
 	Profile      string          `json:"profile"`
 	ViewInferred bool            `json:"view_inferred"`
 	Fields       json.RawMessage `json:"fields"`
+
+	// WithoutSigner marks an event of a run of Node without its signer.
+	WithoutSigner bool `json:"without_signer,omitempty"`
 }
 type LogInput struct {
 	Kind          string     `json:"kind"`
@@ -81,7 +84,7 @@ func (s *Store) PutLogEvents(ctx context.Context, dataset int64, events []logs.E
 			if e.Record.Src == "event" {
 				source = "event"
 			}
-			x := LogEvent{Source: source, Input: e.Input, Line: e.Line, Node: e.Node, Run: e.Run, Wall: e.Wall, Kind: e.Record.Kind, Level: e.Level, Profile: e.Profile, ViewInferred: e.ViewInferred, Fields: fields, Mono: e.Mono}
+			x := LogEvent{Source: source, Input: e.Input, Line: e.Line, Node: e.Node, Run: e.Run, Wall: e.Wall, Kind: e.Record.Kind, Level: e.Level, Profile: e.Profile, ViewInferred: e.ViewInferred, WithoutSigner: e.WithoutSigner, Fields: fields, Mono: e.Mono}
 			var height, round any
 			if e.Record.View != nil {
 				x.Height = e.Record.View.Seq

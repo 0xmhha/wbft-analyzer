@@ -470,6 +470,9 @@ func nativeWindow(node string, from, to time.Time, inputs []EventInput) (time.Ti
 			if at.Before(from) || at.After(to) {
 				continue
 			}
+			if r.WithoutSigner {
+				return start, stop, errTransportScope
+			}
 			if r.Record.Kind == event.NodeStart {
 				if !start.IsZero() || r.Run == "" {
 					return start, stop, errTransportScope

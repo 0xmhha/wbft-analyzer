@@ -2136,6 +2136,16 @@ export interface components {
         LogInputList: {
             inputs: components["schemas"]["StoreLogInput"][];
         };
+        LogsRunWithoutSigner: {
+            /** Format: int64 */
+            first_line: number;
+            from_t: string;
+            /** Format: int64 */
+            last_line: number;
+            run: string;
+            stopped: boolean;
+            to_t: string;
+        };
         LogsStats: {
             /** Format: int64 */
             clock_regressions: number;
@@ -2153,6 +2163,7 @@ export interface components {
             monotonic_regressions?: number;
             /** Format: int64 */
             out_of_profile_duplicate_context?: number;
+            runs_without_signer?: components["schemas"]["LogsRunWithoutSigner"][];
             /** Format: int64 */
             sequence_gaps?: number;
             sha256: string;
@@ -3360,6 +3371,7 @@ export interface components {
             /** Format: int64 */
             unmatched_timer_events: number;
             view: components["schemas"]["EventView"] | null;
+            without_signer: boolean;
         };
         ReplayTimer: {
             closed: components["schemas"]["ReplayPointer"] | null;
@@ -5040,6 +5052,7 @@ export interface components {
             t_mono_ns?: string | null;
             t_wall: string;
             view_inferred: boolean;
+            without_signer?: boolean;
         };
         StoreLogEvidence: {
             dataset_input: string;
@@ -5366,6 +5379,7 @@ export interface components {
             /** Format: int64 */
             monotonic_regressions: number;
             node: string;
+            runs_without_signer: components["schemas"]["LogsRunWithoutSigner"][];
             /** Format: int64 */
             sequence_gaps: number;
             /** Format: int64 */
