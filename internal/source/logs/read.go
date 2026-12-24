@@ -32,7 +32,9 @@ type Event struct {
 }
 
 // RunWithoutSigner is a run of the declared node without its signer: from its
-// start record to its last record, which is the stop record if Stopped.
+// start record to its last record, which is the stop record if Stopped. From and
+// To are the earliest and the latest wall time of these records, which are not
+// those of the first and the last line if the clock stepped back.
 type RunWithoutSigner struct {
 	Run       string `json:"run"`
 	FirstLine int64  `json:"first_line"`

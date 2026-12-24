@@ -51,6 +51,7 @@ func Read(ctx context.Context, r io.Reader, node, input string, emit func(logs.E
 	seenRuns := map[string]bool{}
 	var lastSeq, lastMono uint64
 	var previous time.Time
+	var earliest, latest time.Time // of the current run without a signer
 	for sc.Scan() {
 		stats.Lines++
 		if err = ctx.Err(); err != nil {
@@ -89,6 +90,15 @@ func Read(ctx context.Context, r io.Reader, node, input string, emit func(logs.E
 		}
 		var kind event.Kind
 		_ = json.Unmarshal(m["kind"], &kind)
+		var producer string
+		_ = json.Unmarshal(m["src"], &producer)
+		if producer == event.AppSrc && event.IsNodeKind(kind) {
+			// An application does not write the node's own kinds. Such a record
+			// opens or stops no run; its sequence number stays a gap of the next
+			// record, as for every malformed record.
+			stats.Malformed++
+			continue
+		}
 		if withoutSigner && kind == event.NodeStart && bytes.Equal(bytes.TrimSpace(m["validator"]), []byte("true")) {
 			return stats, identityError(node, who)
 		}
@@ -125,20 +135,23 @@ func Read(ctx context.Context, r io.Reader, node, input string, emit func(logs.E
 		previous = t
 		if unsigned {
 			if started {
-				stats.RunsWithoutSigner = append(stats.RunsWithoutSigner, logs.RunWithoutSigner{Run: run, FirstLine: stats.Lines, From: t.UTC().Format(time.RFC3339Nano)})
+				stats.RunsWithoutSigner = append(stats.RunsWithoutSigner, logs.RunWithoutSigner{Run: run, FirstLine: stats.Lines})
+				earliest, latest = t, t
+			}
+			// The wall clock can step back within the run.
+			if t.Before(earliest) {
+				earliest = t
+			}
+			if t.After(latest) {
+				latest = t
 			}
 			r := &stats.RunsWithoutSigner[len(stats.RunsWithoutSigner)-1]
-			r.LastLine, r.To, r.Stopped = stats.Lines, t.UTC().Format(time.RFC3339Nano), kind == event.NodeStop
+			r.LastLine, r.Stopped = stats.Lines, kind == event.NodeStop
+			r.From, r.To = earliest.UTC().Format(time.RFC3339Nano), latest.UTC().Format(time.RFC3339Nano)
 		}
 		var view *event.View
 		if m["view"] != nil {
 			_ = json.Unmarshal(m["view"], &view)
-		}
-		var producer string
-		_ = json.Unmarshal(m["src"], &producer)
-		if producer == event.AppSrc && event.IsNodeKind(kind) {
-			stats.Malformed++
-			continue
 		}
 		fields := Metadata(m)
 		if view == nil && kind == event.NewHead {

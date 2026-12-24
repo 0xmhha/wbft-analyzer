@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -72,6 +73,30 @@ func TestRunsWithoutSignerAreRunsOfTheNode(t *testing.T) {
 	}
 	if n := window("24.41", "24.5"); n.RunsWithoutSigner == nil || len(n.RunsWithoutSigner) != 0 || n.Initial.State.WithoutSigner {
 		t.Errorf("%+v", n)
+	}
+
+	// The clock steps back by two seconds before the stop record of the second
+	// run. The window at the time of its other records still has the run.
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(string(b), "\n")
+	lines[26] = strings.Replace(lines[26], "22:13:23.4Z", "22:13:21.4Z", 1)
+	stepped := m
+	stepped.Name, stepped.Inputs = "stepped", []logs.File{{ID: "events", Node: node, Kind: "events", Path: filepath.Join(t.TempDir(), "events.jsonl")}}
+	if err := os.WriteFile(stepped.Inputs[0].Path, []byte(strings.Join(lines, "\n")), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	other, err := ingest.Run(ctx, s, stepped, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var w store.ReplayWindow
+	back := second
+	back.From, back.To = "2023-11-14T22:13:21.4Z", "2023-11-14T22:13:23.3Z"
+	if c.do("GET", fmt.Sprintf("/v1/networks/%d/datasets/%d/replay/window?from_t=2023-11-14T22:13:23.25Z&to_t=2023-11-14T22:13:23.35Z", other.NetworkID, other.DatasetID), nil, &w) != 200 || len(w.Nodes) != 1 || !reflect.DeepEqual(w.Nodes[0].RunsWithoutSigner, []logs.RunWithoutSigner{back}) {
+		t.Errorf("%+v", w.Nodes)
 	}
 
 	hd, release, err := s.BeginRange(ctx, store.NetworkKey{ChainID: "7", GenesisHash: m.Network.GenesisHash}, "headers", json.RawMessage(`{}`))

@@ -624,8 +624,8 @@ too; the error names the address to declare.
 
 A run without a signer is marked in its events (`without_signer`) and listed in
 the input statistics and in the replay window (`runs_without_signer`) with its
-source lines and its first and last time. It never counts as a vote, a proposal
-or missing votes of the validator:
+source lines and its earliest and latest time. It never counts as a vote, a
+proposal or missing votes of the validator:
 
 - The event view and the replay show the run as a time of the same node.
 - The participation analysis below gives `UNKNOWN` with the reason
