@@ -229,8 +229,9 @@ and earlier opportunities use wbft's validator policy; a Coinbase difference
 is an observation and carries no analyzer verdict. Full header numbers and
 canonical uint64 indices are separate decimal strings in the API and UI.
 
-The wbft module is pinned to `800141cb6e65`. It supplies codec, header validator
-lookup, proposer rotation and epoch recomputation. Epoch candidates and the
+`go.mod` pins the wbft module; `internal/reexec/core-pin.json` has its full
+commit. The module supplies codec, header validator lookup, proposer rotation
+and epoch recomputation. Epoch candidates and the
 selected BLS keys are reconstructed from the header, without an execution
 state oracle; `matched_header_inputs` explicitly states this limit. Epoch
 panels show diligence, selection order and changes between stored headers.
@@ -615,10 +616,11 @@ last height the log ended as `app_behind_wal_last_end`; the event view shows
 both with the other fields of the selected event.
 
 A `HEALTH` record with `observation_unavailable` means that the node cannot check
-or build blocks any more until it is started again. The event schema of the core
-does not list this condition, but the reader accepts it. The event view shows the
+or build blocks any more until it is started again. The event view shows the
 condition without the error text of the node, which can hold a local path; the
-log of the node has the cause.
+log of the node has the cause. With `validator_set_unavailable` or
+`validator_start_generation_exhausted`, a node with `defer_validator_start` waits
+for the validator set of the height that the event shows.
 
 Such a run records the zero address as its node. If it is appended to the
 event file of a validator, declare the address of the validator as the node of
