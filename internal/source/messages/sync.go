@@ -48,8 +48,8 @@ type SyncControl struct {
 
 // syncTraceVersionKnown names the declarations this reader accepts: version 1,
 // and version 2 of a node whose sync records may also carry the gap fields of
-// its resynchronisation pause. The projection keeps the control cursors of both
-// and has no field for the gap evidence.
+// its resynchronisation pause or of the limit of its first stop. The projection
+// keeps the control cursors of both and has no field for the gap evidence.
 func syncTraceVersionKnown(version string) bool { return version == "1" || version == "2" }
 
 func syncTraceValid(t *SyncTrace) bool {
