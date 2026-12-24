@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"github.com/0xmhha/wbft-analyzer/internal/source/logs"
+	"github.com/0xmhha/wbft/observe/event/schema"
 	"os"
 	"reflect"
 	"strings"
@@ -226,9 +227,23 @@ func TestSignFloorMetadataIsTypedAndSurvivesPersistence(t *testing.T) {
 	}
 }
 
+// Every condition that the schema of the pinned core lists is kept.
 func TestNativeHealthConditionsSurviveMetadataBoundaries(t *testing.T) {
-	for _, what := range []string{"head_mismatch", "peer_inbound_overflow", "peer_inbound_disconnect", "privval_refusal", "sign_floor_skip",
-		"snapshot_missing_at_preprepare", "snapshot_missing_at_local_reproposal", "snapshot_missing_at_head", "consensus_halted", "disconnect", "same_block_transitions", "epoch_candidates_excluded", "observation_unavailable"} {
+	var doc struct {
+		Defs map[string]struct {
+			Properties map[string]struct {
+				Enum []string `json:"enum"`
+			} `json:"properties"`
+		} `json:"$defs"`
+	}
+	if err := json.Unmarshal(schema.File(), &doc); err != nil {
+		t.Fatal(err)
+	}
+	conditions := doc.Defs["HEALTH"].Properties["what"].Enum
+	if len(conditions) == 0 {
+		t.Fatal("no conditions in the schema")
+	}
+	for _, what := range conditions {
 		t.Run(what, func(t *testing.T) {
 			var raw map[string]json.RawMessage
 			err := json.Unmarshal([]byte(`{"kind":"HEALTH","what":"`+what+`","h":"18446744073709551617","error":"private text"}`), &raw)
