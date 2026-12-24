@@ -261,6 +261,21 @@ func Metadata(m map[string]json.RawMessage) map[string]any {
 		if n, ok := new(big.Int).SetString(floor.Height, 10); len(floor.Height) <= 156 && ok && n.Sign() >= 0 && n.String() == floor.Height && (floor.Status == "set" || floor.Status == "kept" || floor.Status == "cleared") {
 			out["sign_floor_height"], out["sign_floor_status"] = floor.Height, floor.Status
 		}
+		// A node without a signer may start while its application is behind
+		// the write-ahead log. Keep both heights, also in their flat form.
+		var behind struct {
+			Head       string `json:"head"`
+			WALLastEnd string `json:"wal_last_end"`
+		}
+		if len(m["app_behind"]) > 0 {
+			_ = json.Unmarshal(m["app_behind"], &behind)
+		} else {
+			_ = json.Unmarshal(m["app_behind_head"], &behind.Head)
+			_ = json.Unmarshal(m["app_behind_wal_last_end"], &behind.WALLastEnd)
+		}
+		if fullHeight(behind.Head) && fullHeight(behind.WALLastEnd) {
+			out["app_behind_head"], out["app_behind_wal_last_end"] = behind.Head, behind.WALLastEnd
+		}
 	}
 	if kind == event.EngineStart {
 		// Preserve policy separately from the observed result. False replayed
@@ -360,6 +375,15 @@ func Metadata(m map[string]json.RawMessage) map[string]any {
 		}
 	}
 	return out
+}
+
+// fullHeight reports whether s is a height in its exact decimal form.
+func fullHeight(s string) bool {
+	if len(s) > 156 {
+		return false
+	}
+	n, ok := new(big.Int).SetString(s, 10)
+	return ok && n.Sign() >= 0 && n.String() == s
 }
 
 // Derive only bounded numbers from the startup warning's fixed format. The
