@@ -332,7 +332,7 @@ a previous cursor. A threshold requires one metric and a wall or monotonic clock
 | round_to_import | ROUND_ENTER | imported head |
 
 For the WBFT profile, decision is FINALIZE_HANDOVER and import is NEW_HEAD,
-following the engine's phase metric boundaries. In legacy gstable logs,
+following the engine's phase metric boundaries. In the legacy log profile,
 NEW_HEAD means "block proposal committed", so it establishes decision only;
 "handle final committed" does not prove import. Import remains missing.
 Unknown profiles are not assigned phase boundaries.
