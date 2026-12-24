@@ -143,3 +143,14 @@ func TestInvalidMonotonicStampAndUnknownProfile(t *testing.T) {
 		t.Fatal("unknown profile boundaries assumed", xs)
 	}
 }
+
+func TestRunWithoutSignerHasNoPhases(t *testing.T) {
+	head := mark(event.NewHead, 1, "2026-10-13T00:00:00Z", "0", "wbft@123456789012")
+	if got := Derive([]logs.Event{head}, Filter{}); len(got) == 0 {
+		t.Fatal("a synced head of a run with a signer has no samples")
+	}
+	head.WithoutSigner = true
+	if got := Derive([]logs.Event{head}, Filter{}); len(got) != 0 {
+		t.Fatal(got)
+	}
+}

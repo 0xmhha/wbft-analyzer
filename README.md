@@ -427,7 +427,8 @@ Run manifests accept input kind `events` for the pinned WBFT events-v1 schema,
 or `log` (the default) for implementation-profile logs. Event files preserve
 node/run/sequence, full height/round, monotonic timestamps and step metadata;
 duplicate keys, identity mismatches and repeated/decreasing sequence numbers
-are refused. Gaps and clock regressions remain diagnostics. Event normalization
+are refused. A node may run without its signer between other runs, as described
+below. Gaps and clock regressions remain diagnostics. Event normalization
 is separately versioned; bytes, payloads and arbitrary error text are excluded
 at both source and persistence. A source file is not proof of complete coverage.
 
@@ -612,6 +613,26 @@ A node without a signer may start while its application is behind the
 write-ahead log. Its `NODE_START` keeps the head as `app_behind_head` and the
 last height the log ended as `app_behind_wal_last_end`; the event view shows
 both with the other fields of the selected event.
+
+Such a run records the zero address as its node. If it is appended to the
+event file of a validator, declare the address of the validator as the node of
+the input. A run with the zero address is then read as a run of that node
+without its signer, if it begins with its own `NODE_START`. The address must
+stay the same within a run, and every other address is refused. An input that
+is declared with the zero address but holds records of a validator is refused
+too; the error names the address to declare.
+
+A run without a signer is marked in its events (`without_signer`) and listed in
+the input statistics and in the replay window (`runs_without_signer`) with its
+source lines and its first and last time. It never counts as a vote, a proposal
+or missing votes of the validator:
+
+- The event view and the replay show the run as a time of the same node.
+- The participation analysis below gives `UNKNOWN` with the reason
+  `node_without_signer` for a block that the node first recorded in such a run
+  and for which no run with the signer proves more.
+- Phase timing leaves the run out. Scenario fitting has no model for it and
+  reports `runtime_model_unavailable` for the node.
 
 
 ## Recorded vote participation

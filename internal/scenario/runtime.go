@@ -56,6 +56,9 @@ func FitRuntime(node, input string, xs []logs.Event, origin time.Time) (Runtime,
 		if x.Node != node || x.Input != input || x.Profile != logs.EventProfile {
 			return out, errors.New("runtime source identity mismatch")
 		}
+		if x.WithoutSigner {
+			return out, errors.New("runtime model of a run without a signer unavailable")
+		}
 		kind := x.Record.Kind
 		if kind == event.EngineStop {
 			// NODE_STOP is emitted before the engine teardown during shutdown.

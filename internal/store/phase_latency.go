@@ -55,7 +55,7 @@ func phaseRecords(rows pgx.Rows, limit int) ([]logs.Event, error) {
 		if x.Height != "" {
 			v = &event.View{Seq: x.Height, Round: x.Round}
 		}
-		records = append(records, logs.Event{Record: event.Record{Kind: x.Kind, View: v, Src: "log", Fields: fields}, Mono: x.Mono, Node: x.Node, Input: x.Input, Run: x.Run, Wall: x.Wall, Profile: x.Profile, Level: x.Level, Line: x.Line, ViewInferred: x.ViewInferred})
+		records = append(records, logs.Event{Record: event.Record{Kind: x.Kind, View: v, Src: "log", Fields: fields}, Mono: x.Mono, Node: x.Node, Input: x.Input, Run: x.Run, Wall: x.Wall, Profile: x.Profile, Level: x.Level, Line: x.Line, ViewInferred: x.ViewInferred, WithoutSigner: x.WithoutSigner})
 		if len(records) > limit {
 			return nil, ErrPhaseWindowTooLarge
 		}

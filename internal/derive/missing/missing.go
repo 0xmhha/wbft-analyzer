@@ -232,6 +232,8 @@ func build(heights, target []Height, events []logs.Event, records []source.Recor
 			tuples[k] = append(tuples[k], v)
 		}
 	}
+	// Only runs with a signer are evidence of what the validator sent.
+	ordered, unsigned := splitRuns(ordered, heights)
 	unpositioned := map[[2]string]bool{}
 	obs := map[vote][]observed{}
 	uncertain := map[vote]bool{}
@@ -446,6 +448,11 @@ func build(heights, target []Height, events []logs.Event, records []source.Recor
 					c.Reason = "unpositioned_sender_identity"
 				case c.Sends > 0:
 					c.Reason = "receiver_coverage_insufficient"
+				case len(unsigned[who][h.Number]) > 0:
+					c.Reason = "node_without_signer"
+					for _, e := range unsigned[who][h.Number] {
+						addEvidence(e)
+					}
 				}
 				for _, e := range receiverEvidence {
 					addEvidence(e)
@@ -455,6 +462,55 @@ func build(heights, target []Height, events []logs.Event, records []source.Recor
 		}
 	}
 	return cells, nil
+}
+
+// splitRuns returns the events of the runs with a signer. A run of the node
+// without its signer cannot vote and says nothing about what the validator
+// sent. For each node and height it returns the evidence of such a run if that
+// run was the first to record the canonical block. This explains why the vote
+// is not evaluated; it never proves absence.
+func splitRuns(ordered []logs.Event, heights []Height) ([]logs.Event, map[string]map[string][]Evidence) {
+	hashes := map[string]string{}
+	for _, h := range heights {
+		hashes[h.Number] = h.Hash
+	}
+	type key struct{ input, run string }
+	first, last := map[key]messages.Source{}, map[key]messages.Source{}
+	signed := make([]logs.Event, 0, len(ordered))
+	for _, e := range ordered {
+		if !e.WithoutSigner {
+			signed = append(signed, e)
+			continue
+		}
+		k := key{e.Input, e.Run}
+		if _, ok := first[k]; !ok {
+			first[k] = point(e)
+		}
+		last[k] = point(e)
+	}
+	out := map[string]map[string][]Evidence{}
+	if len(first) == 0 {
+		return signed, out
+	}
+	recorded := map[[2]string]bool{}
+	for _, e := range ordered {
+		if e.Record.Src != "event" || e.Record.Kind != event.NewHead || e.Record.View == nil {
+			continue
+		}
+		node, n := canonical(e.Node), e.Record.View.Seq
+		if hashes[n] == "" || hashes[n] != value(e, "hash") || recorded[[2]string{node, n}] {
+			continue
+		}
+		recorded[[2]string{node, n}] = true
+		if e.WithoutSigner {
+			if out[node] == nil {
+				out[node] = map[string][]Evidence{}
+			}
+			k := key{e.Input, e.Run}
+			out[node][n] = []Evidence{{Role: "without_signer_start", Source: first[k]}, {Role: "without_signer_head", Source: point(e)}, {Role: "without_signer_end", Source: last[k]}}
+		}
+	}
+	return signed, out
 }
 
 // Coverage follows original source order, not wall clocks. Only a clean native

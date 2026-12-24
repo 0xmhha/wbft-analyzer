@@ -12,14 +12,14 @@ export function nsStamp(n: bigint): string {
  return new Date(Number(sec)*1000).toISOString().replace(/\.\d{3}Z$/,`.${part.toString().padStart(9,"0")}Z`);
 }
 function text(value:unknown):string{return typeof value==="string"?value:""}
-export function empty(node:string):ReplayState{return {node,run:"",profile:"",online:null,engine_active:null,view:null,cause:"",state:"",state_source:null,counters:{},timers:{},backlog:null,backlog_partial:false,last_head:"",head_kind:"",latest:null,unmatched_timer_events:0}}
+export function empty(node:string):ReplayState{return {node,run:"",profile:"",online:null,engine_active:null,view:null,cause:"",state:"",state_source:null,counters:{},timers:{},backlog:null,backlog_partial:false,last_head:"",head_kind:"",latest:null,unmatched_timer_events:0,without_signer:false}}
 function reset(s:ReplayState){s.view=null;s.state="";s.state_source=null;s.cause="";s.counters={};s.timers={};s.backlog=null;s.backlog_partial=true}
 // This is a visual projection of recorded fields, identical to the server fold.
 // It never computes consensus transitions or a quorum from received messages.
 export function apply(s:ReplayState,e:Record):void{
  const f=(e.fields||{}) as {[key:string]:unknown},p={input:e.input,line:e.line,t_wall:e.t_wall};
  if(s.run&&s.run!==e.run){reset(s);s.online=null;s.engine_active=null;s.last_head="";s.head_kind=""}
- s.run=e.run;s.profile=e.profile;s.latest=p;
+ s.run=e.run;s.without_signer=e.without_signer===true;s.profile=e.profile;s.latest=p;
  const view=e.height?{seq:e.height,round:e.round}:null;
  switch(e.kind){
  case "NODE_START":reset(s);s.online=true;break;

@@ -9,6 +9,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"math/big"
 	"strconv"
@@ -23,11 +24,17 @@ import (
 const Profile = logs.EventProfile
 const Normalizer = logs.EventNormalizer
 
+// noSigner is the node address in the records of a node without a signer.
+const noSigner = "0x0000000000000000000000000000000000000000"
+
 func SchemaHash() string { x := sha256.Sum256(schema.File()); return hex.EncodeToString(x[:]) }
 
 // Read refuses duplicate keys, cross-node identities and repeated/decreasing
 // sequence numbers within a run. A new run requires a unique NODE_START at
 // sequence zero; native apps append these boundaries across restarts.
+// A node may run without its signer between runs with it. Such a run has the
+// zero address in every record; it is read as a run of node, and each of its
+// events and the statistics say that it had no signer.
 // Sequence gaps and monotonic regressions stay diagnostic;
 // timestamps are never corrected. Diagnostics do not echo raw records.
 func Read(ctx context.Context, r io.Reader, node, input string, emit func(logs.Event) error) (logs.Stats, error) {
@@ -40,6 +47,7 @@ func Read(ctx context.Context, r io.Reader, node, input string, emit func(logs.E
 	sc := bufio.NewScanner(io.TeeReader(r, h))
 	sc.Buffer(make([]byte, 64<<10), 4<<20)
 	var run string
+	var unsigned bool // the current run has no signer
 	seenRuns := map[string]bool{}
 	var lastSeq, lastMono uint64
 	var previous time.Time
@@ -60,12 +68,15 @@ func Read(ctx context.Context, r io.Reader, node, input string, emit func(logs.E
 		var who, engine, wall, typ string
 		_ = json.Unmarshal(m["node"], &who)
 		_ = json.Unmarshal(m["run"], &engine)
+		withoutSigner := who == noSigner && node != noSigner
+		// The address stays the same within a run.
+		foreign := who != node && !withoutSigner || engine == run && withoutSigner != unsigned
 		if _ = json.Unmarshal(m["type"], &typ); typ == "dropped" {
 			// A writer's loss report has no sequence or clock of its own. The
 			// lost records stay a sequence gap of the next record.
 			count, err := strconv.ParseInt(string(m["count"]), 10, 64)
-			if who != node || !logs.Identifier(engine) || err != nil {
-				return stats, errors.New("event source identity or numeric clock is invalid")
+			if foreign || withoutSigner && engine != run || !logs.Identifier(engine) || err != nil {
+				return stats, identityError(node, who)
 			}
 			stats.Dropped += count
 			continue
@@ -73,13 +84,16 @@ func Read(ctx context.Context, r io.Reader, node, input string, emit func(logs.E
 		_ = json.Unmarshal(m["t_wall"], &wall)
 		seq, e1 := strconv.ParseUint(string(m["seq"]), 10, 64)
 		mono, e2 := strconv.ParseUint(string(m["t_mono_ns"]), 10, 63)
-		if who != node || !logs.Identifier(engine) || e1 != nil || e2 != nil {
-			return stats, errors.New("event source identity or numeric clock is invalid")
+		if foreign || !logs.Identifier(engine) || e1 != nil || e2 != nil {
+			return stats, identityError(node, who)
 		}
-		if run != "" {
+		var kind event.Kind
+		_ = json.Unmarshal(m["kind"], &kind)
+		if withoutSigner && kind == event.NodeStart && bytes.Equal(bytes.TrimSpace(m["validator"]), []byte("true")) {
+			return stats, identityError(node, who)
+		}
+		if run != "" || withoutSigner {
 			if engine != run {
-				var kind event.Kind
-				_ = json.Unmarshal(m["kind"], &kind)
 				if seq != 0 || kind != event.NodeStart || seenRuns[engine] {
 					return stats, errors.New("event source run or sequence order is invalid")
 				}
@@ -96,7 +110,8 @@ func Read(ctx context.Context, r io.Reader, node, input string, emit func(logs.E
 		} else if seq != 0 {
 			stats.SequenceGaps++
 		}
-		run = engine
+		started := engine != run
+		run, unsigned = engine, withoutSigner
 		seenRuns[engine] = true
 		lastSeq = seq
 		lastMono = mono
@@ -108,9 +123,14 @@ func Read(ctx context.Context, r io.Reader, node, input string, emit func(logs.E
 			stats.ClockRegressions++
 		}
 		previous = t
-		var kind event.Kind
+		if unsigned {
+			if started {
+				stats.RunsWithoutSigner = append(stats.RunsWithoutSigner, logs.RunWithoutSigner{Run: run, FirstLine: stats.Lines, From: t.UTC().Format(time.RFC3339Nano)})
+			}
+			r := &stats.RunsWithoutSigner[len(stats.RunsWithoutSigner)-1]
+			r.LastLine, r.To, r.Stopped = stats.Lines, t.UTC().Format(time.RFC3339Nano), kind == event.NodeStop
+		}
 		var view *event.View
-		_ = json.Unmarshal(m["kind"], &kind)
 		if m["view"] != nil {
 			_ = json.Unmarshal(m["view"], &view)
 		}
@@ -129,7 +149,7 @@ func Read(ctx context.Context, r io.Reader, node, input string, emit func(logs.E
 			}
 		}
 		monoText := strconv.FormatUint(mono, 10)
-		e := logs.Event{Record: event.Record{Kind: kind, View: view, Src: "event", Fields: fields}, Mono: &monoText, Node: node, Input: input, Run: engine, Wall: t.UTC().Format(time.RFC3339Nano), Line: stats.Lines, Level: "event", Profile: Profile}
+		e := logs.Event{Record: event.Record{Kind: kind, View: view, Src: "event", Fields: fields}, Mono: &monoText, Node: node, Input: input, Run: engine, Wall: t.UTC().Format(time.RFC3339Nano), Line: stats.Lines, Level: "event", Profile: Profile, WithoutSigner: unsigned}
 		if err = emit(e); err != nil {
 			return stats, err
 		}
@@ -144,6 +164,15 @@ func Read(ctx context.Context, r io.Reader, node, input string, emit func(logs.E
 	}
 	stats.SHA256 = hex.EncodeToString(h.Sum(nil))
 	return stats, nil
+}
+
+// identityError says which node to declare for an input that is declared with
+// the zero address but has the records of a node with a signer.
+func identityError(node, who string) error {
+	if node == noSigner && who != noSigner && who != "" {
+		return fmt.Errorf("event source has records of a node with a signer: declare %s as the node of this input, which then also accepts its runs without a signer", who)
+	}
+	return errors.New("event source identity or numeric clock is invalid")
 }
 func object(raw []byte) (map[string]json.RawMessage, error) {
 	d := json.NewDecoder(bytes.NewReader(raw))

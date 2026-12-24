@@ -26,6 +26,20 @@ type Event struct {
 	Node, Input, Run, Wall, Level, Profile string
 	Line                                   int64
 	ViewInferred                           bool
+	// WithoutSigner marks a record of a run without a signer. Such a run
+	// records the zero address; Node is then the declared node of the input.
+	WithoutSigner bool
+}
+
+// RunWithoutSigner is a run of the declared node without its signer: from its
+// start record to its last record, which is the stop record if Stopped.
+type RunWithoutSigner struct {
+	Run       string `json:"run"`
+	FirstLine int64  `json:"first_line"`
+	LastLine  int64  `json:"last_line"`
+	From      string `json:"from_t"`
+	To        string `json:"to_t"`
+	Stopped   bool   `json:"stopped"`
 }
 type Stats struct {
 	OutOfProfileDuplicateContext int64 `json:"out_of_profile_duplicate_context,omitempty"`
@@ -41,6 +55,8 @@ type Stats struct {
 	SHA256           string `json:"sha256"`
 	FirstWall        string `json:"first_wall"`
 	LastWall         string `json:"last_wall"`
+
+	RunsWithoutSigner []RunWithoutSigner `json:"runs_without_signer,omitempty"`
 }
 
 // Read streams at most a 4MiB line into memory. Diagnostics contain counts,
