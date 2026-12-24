@@ -608,6 +608,11 @@ both clocks. Step-entry event stamps may lie within adjacent recorded journal
 completion stamps; that basis is exposed as `completed_step_interval`. No clock
 tolerance or timestamp correction is applied, and absent bounds remain unproven.
 
+A node without a signer may start while its application is behind the
+write-ahead log. Its `NODE_START` keeps the head as `app_behind_head` and the
+last height the log ended as `app_behind_wal_last_end`; the event view shows
+both with the other fields of the selected event.
+
 
 ## Recorded vote participation
 

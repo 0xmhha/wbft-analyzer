@@ -137,6 +137,67 @@ func TestNativeAppendRunBoundaryPreservesOriginalLines(t *testing.T) {
 	}
 }
 
+// TestStartWithoutSignerBehindLog: a node without a signer may start while its
+// application is behind the write-ahead log. Its start record then has
+// app_behind, and it opens a run of the file as any other start record does.
+func TestStartWithoutSignerBehindLog(t *testing.T) {
+	const node = "0x0000000000000000000000000000000000000000"
+	first := `{"v":1,"node":"` + node + `","run":"r1","seq":0,"t_wall":"2020-01-01T00:00:00Z","t_mono_ns":100,"kind":"NODE_START","app_behind":{"head":"0","wal_last_end":"3"},"validator":false,"impl":"wbft","mode":"embedded","sign_floor":null,"wal_recovery":{"records":63,"torn_bytes":0,"corrupted":0},"handshake":"start"}
+{"v":1,"node":"` + node + `","run":"r1","seq":1,"t_wall":"2020-01-01T00:00:01Z","t_mono_ns":200,"kind":"NODE_STOP","reason":"operator"}
+`
+	for name, input := range map[string]string{"one run": first, "two runs": first + strings.ReplaceAll(first, `"r1"`, `"r2"`)} {
+		t.Run(name, func(t *testing.T) {
+			var rows []logs.Event
+			stats, err := Read(context.Background(), strings.NewReader(input), node, "events", func(r logs.Event) error { rows = append(rows, r); return nil })
+			if err != nil || stats.Malformed != 0 || stats.SequenceGaps != 0 || len(rows) != strings.Count(input, "\n") {
+				t.Fatalf("%d of %d records, %d refused, %d sequence gaps, %v", len(rows), strings.Count(input, "\n"), stats.Malformed, stats.SequenceGaps, err)
+			}
+			start := rows[0].Record
+			if start.Kind != "NODE_START" || start.Fields["validator"] != false ||
+				start.Fields["app_behind_head"] != "0" || start.Fields["app_behind_wal_last_end"] != "3" {
+				t.Fatalf("start record %+v", start)
+			}
+		})
+	}
+}
+
+func TestAppBehindMetadataIsTypedAndSurvivesPersistence(t *testing.T) {
+	const head, end = "18446744073709551616", "18446744073709551619"
+	metadata := func(record string) map[string]any {
+		t.Helper()
+		var raw map[string]json.RawMessage
+		if err := json.Unmarshal([]byte(record), &raw); err != nil {
+			t.Fatal(err)
+		}
+		return Metadata(raw)
+	}
+	safe := metadata(`{"kind":"NODE_START","app_behind":{"head":"` + head + `","wal_last_end":"` + end + `","unexpected":"secret"}}`)
+	stored, _ := json.Marshal(safe)
+	if strings.Contains(string(stored), "secret") {
+		t.Fatal(string(stored))
+	}
+	safe["kind"] = "NODE_START"
+	flat, _ := json.Marshal(safe)
+	for name, m := range map[string]map[string]any{"record": safe, "stored": metadata(string(flat))} {
+		if m["app_behind_head"] != head || m["app_behind_wal_last_end"] != end {
+			t.Errorf("%s: %v", name, m)
+		}
+	}
+	for _, bad := range []string{
+		`{"kind":"NODE_START"}`,
+		`{"kind":"HEALTH","app_behind":{"head":"0","wal_last_end":"3"}}`,
+		`{"kind":"NODE_START","app_behind":{"head":"0"}}`,
+		`{"kind":"NODE_START","app_behind":{"head":"-1","wal_last_end":"3"}}`,
+		`{"kind":"NODE_START","app_behind":{"head":"0","wal_last_end":"03"}}`,
+		`{"kind":"NODE_START","app_behind":{"head":"0","wal_last_end":"secret"}}`,
+	} {
+		m := metadata(bad)
+		if m["app_behind_head"] != nil || m["app_behind_wal_last_end"] != nil {
+			t.Errorf("%s: kept %v", bad, m)
+		}
+	}
+}
+
 func TestSignFloorMetadataIsTypedAndSurvivesPersistence(t *testing.T) {
 	var raw map[string]json.RawMessage
 	_ = json.Unmarshal([]byte(`{"kind":"NODE_START","sign_floor":{"height":"18446744073709551617","status":"kept","unexpected":"secret"},"payload":"secret"}`), &raw)
