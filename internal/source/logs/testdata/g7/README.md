@@ -1,7 +1,7 @@
 # Sanitized real G7 metadata excerpt
 
-These JSON lines come from a local seven-validator go-stablenet
-`740526d03` run launched by chainbench `b9e5be39` on 2026-10-13 (Asia/Seoul).
+These JSON lines come from a local network of seven validators at revision
+`740526d03`, launched by chainbench `b9e5be39` on 2026-10-13 (Asia/Seoul).
 Only metadata of selected event kinds at heights 5542 and 5565 is retained;
 message bytes, errors, arbitrary values and unrelated records are omitted.
 This is an incomplete excerpt with new line numbers and file hashes, not
