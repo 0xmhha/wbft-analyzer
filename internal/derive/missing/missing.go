@@ -175,6 +175,9 @@ func build(heights, target []Height, events []logs.Event, records []source.Recor
 		}
 		return ordered[i].Line < ordered[j].Line
 	})
+	// Only runs with a signer are evidence of what the validator sent, or
+	// identify a message or a view.
+	ordered, unsigned := splitRuns(ordered, heights)
 	members := map[string]bool{}
 	views := map[view]bool{}
 	for _, h := range heights {
@@ -232,8 +235,6 @@ func build(heights, target []Height, events []logs.Event, records []source.Recor
 			tuples[k] = append(tuples[k], v)
 		}
 	}
-	// Only runs with a signer are evidence of what the validator sent.
-	ordered, unsigned := splitRuns(ordered, heights)
 	unpositioned := map[[2]string]bool{}
 	obs := map[vote][]observed{}
 	uncertain := map[vote]bool{}

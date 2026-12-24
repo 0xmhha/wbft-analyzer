@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"os"
+	"reflect"
 	"testing"
 
 	"github.com/0xmhha/wbft-analyzer/internal/source/events"
@@ -108,5 +109,56 @@ func TestRunWithoutSignerIsNeverAVote(t *testing.T) {
 		if c := prepareCells(t, heights, changed, inputs)["3"]; c.Sends != 0 || c.ReceiverCoverage != 0 || c.Reason != "node_without_signer" {
 			t.Errorf("%s: %+v", name, c)
 		}
+	}
+}
+
+// A record of a run without a signer identifies no message and no view either:
+// it must not make a vote of a run with the signer ambiguous.
+func TestRunWithoutSignerIdentifiesNoVote(t *testing.T) {
+	heights, rows, inputs := recovery(t)
+	var send logs.Event
+	for _, e := range rows {
+		if e.Record.Kind == event.Send && e.Record.View != nil && e.Record.View.Seq == "4" && phase(e) == "PREPARE" {
+			send = e
+		}
+	}
+	key := value(send, "dedup_key")
+	if key == "" {
+		t.Fatal("no PREPARE of height 4")
+	}
+	want := prepareCells(t, heights, rows, inputs)["4"]
+	if want.Sends != 1 {
+		t.Fatalf("%+v", want)
+	}
+	outcome := func(author string) logs.Event {
+		e := rows[25]
+		e.Record.Kind, e.Record.View = event.MsgOutcome, &event.View{Seq: "4", Round: "0"}
+		e.Record.Fields = map[string]any{"seq": "9", "phase": "PREPARE", "dedup_key": key, "source": author, "outcome": "ACCEPT"}
+		return e
+	}
+	add := func(rows []logs.Event, e logs.Event) []logs.Event {
+		return append(append(append([]logs.Event{}, rows[:26]...), e), rows[26:]...)
+	}
+	changed := add(add(rows, outcome(address(1))), outcome(address(2)))
+	if c := prepareCells(t, heights, changed, inputs)["4"]; !reflect.DeepEqual(c, want) {
+		t.Errorf("message: %+v\nwant %+v", c, want)
+	}
+
+	// A log line without the message key names its view by the low 64 bits only.
+	weak := append([]logs.Event{}, rows...)
+	for i := range weak {
+		if weak[i].Input == send.Input && weak[i].Line == send.Line {
+			weak[i].Record.View = nil
+			weak[i].Record.Fields = map[string]any{"phase": "PREPARE", "cause": "broadcast", "msg.sequence": "4", "msg.round": "0"}
+		}
+	}
+	want = prepareCells(t, heights, weak, inputs)["4"]
+	if want.Sends != 1 {
+		t.Fatalf("%+v", want)
+	}
+	head := rows[25]
+	head.Record.View = &event.View{Seq: "18446744073709551620", Round: "0"} // 2^64 + 4
+	if c := prepareCells(t, heights, add(weak, head), inputs)["4"]; !reflect.DeepEqual(c, want) {
+		t.Errorf("view: %+v\nwant %+v", c, want)
 	}
 }

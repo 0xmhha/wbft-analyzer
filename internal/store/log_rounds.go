@@ -40,7 +40,7 @@ func (s *Store) LogRounds(ctx context.Context, dataset int64, from, to time.Time
 		if x.Height != "" {
 			v = &event.View{Seq: x.Height, Round: x.Round}
 		}
-		events = append(events, logs.Event{Record: event.Record{Kind: x.Kind, View: v, Src: "log", Fields: fields}, Node: x.Node, Input: x.Input, Run: x.Run, Wall: x.Wall, Level: x.Level, Profile: x.Profile, Line: x.Line, ViewInferred: x.ViewInferred})
+		events = append(events, logs.Event{Record: event.Record{Kind: x.Kind, View: v, Src: "log", Fields: fields}, Node: x.Node, Input: x.Input, Run: x.Run, Wall: x.Wall, Level: x.Level, Profile: x.Profile, Line: x.Line, ViewInferred: x.ViewInferred, WithoutSigner: x.WithoutSigner})
 		if len(events) > 100000 {
 			return rounds.Summary{}, ErrEventWindowTooLarge
 		}
