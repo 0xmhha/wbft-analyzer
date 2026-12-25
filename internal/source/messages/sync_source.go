@@ -1,6 +1,7 @@
 package messages
 
 import (
+	"bufio"
 	"context"
 	"encoding/json"
 	"io"
@@ -43,7 +44,7 @@ func readSyncSpool(ctx context.Context, spool *os.File) ([]syncSourceRow, error)
 	if _, err := spool.Seek(0, io.SeekStart); err != nil {
 		return nil, errSyncSource
 	}
-	decoder := json.NewDecoder(spool)
+	decoder := json.NewDecoder(bufio.NewReaderSize(spool, spoolBuffer))
 	var rows []syncSourceRow
 	for {
 		if err := ctx.Err(); err != nil {
