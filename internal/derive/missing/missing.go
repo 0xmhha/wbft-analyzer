@@ -16,7 +16,7 @@ import (
 	"github.com/0xmhha/wbft/observe/event"
 )
 
-const Version = "wbft-missing/3"
+const Version = "wbft-missing/4"
 
 type Seal struct {
 	Validator string `json:"validator"`
@@ -316,6 +316,7 @@ func build(heights, target []Height, events []logs.Event, records []source.Recor
 		return false
 	})
 	captures := senderCaptures(ordered, records, clean, heights, target)
+	skips := signFloorSkips(ordered)
 	cells := make([]Cell, 0, count)
 	for _, h := range target {
 		for _, who := range h.Validators {
@@ -434,6 +435,7 @@ func build(heights, target []Height, events []logs.Event, records []source.Recor
 								addEvidence(Evidence{Role: "sign_floor", Source: proof.floorSource})
 							}
 						}
+						heldBack(&c, addEvidence, skips[skip{proof.begin.Input, proof.begin.Run, h.Number}])
 					}
 				case c.Sends == 0 && !unpositioned[[2]string{who, ph}] && len(captures[who][h.Number]) > 0:
 					c.Class = "NOT_SENT"
@@ -444,6 +446,11 @@ func build(heights, target []Height, events []logs.Event, records []source.Recor
 							c.Reason = "sign_floor"
 						}
 						addEvidence(e)
+					}
+					for _, e := range captures[who][h.Number] {
+						if e.Role == "sender_capture_start" {
+							heldBack(&c, addEvidence, skips[skip{e.Source.Input, e.Source.Run, h.Number}])
+						}
 					}
 				case c.Sends == 0 && unpositioned[[2]string{who, ph}]:
 					c.Reason = "unpositioned_sender_identity"
@@ -463,6 +470,36 @@ func build(heights, target []Height, events []logs.Event, records []source.Recor
 		}
 	}
 	return cells, nil
+}
+
+type skip struct{ input, run, height string }
+
+// signFloorSkips returns the record of each height at which a validator held
+// back its votes because of its sign state. The node writes one per height, for
+// the first vote that it held back.
+func signFloorSkips(events []logs.Event) map[skip]messages.Source {
+	out := map[skip]messages.Source{}
+	for _, e := range events {
+		if e.Record.Src != "event" || e.Record.Kind != event.Health || value(e, "what") != "sign_floor_skip" {
+			continue
+		}
+		k := skip{e.Input, e.Run, value(e, "h")}
+		if _, ok := out[k]; !ok && full(k.height) {
+			out[k] = point(e)
+		}
+	}
+	return out
+}
+
+// heldBack explains an absent vote above the sign floor of the start. There the
+// validator holds back its votes as long as its sign state does not prove that
+// no former process with the same key signed at the height.
+func heldBack(c *Cell, addEvidence func(Evidence), source messages.Source) {
+	if c.Reason == "sign_floor" || source.Ordinal == 0 {
+		return
+	}
+	c.Reason = "sign_state_unproven"
+	addEvidence(Evidence{Role: "sign_floor_skip", Source: source})
 }
 
 // splitRuns returns the events of the runs with a signer. A run of the node
