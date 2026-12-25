@@ -23,6 +23,17 @@ type ArchivedFile struct {
 const maxArchiveBytes int64 = 16 << 30
 const maxArchiveFile int64 = 256 << 20
 
+// Files wait under a pending name until one barrier covers their batch. The
+// bounds limit what a killed process can leave behind.
+var maxBatchFiles = 1000
+
+const maxBatchBytes int64 = 256 << 20
+const pendingPrefix = ".pending-"
+
+// barrier makes everything that flushFile handed to the drive before it
+// durable, and the entries of the directory f with it.
+var barrier = func(f *os.File) error { return f.Sync() }
+
 // Archive retains fingerprinted input files as immutable SHA256 objects.
 // An existing object must verify; corrupted objects are never overwritten.
 func Archive(ctx context.Context, directory string, plan []Prepared) (map[string][]ArchivedFile, error) {
@@ -51,36 +62,55 @@ func Archive(ctx context.Context, directory string, plan []Prepared) (map[string
 			total += f.Bytes
 		}
 	}
+	dir, err := dst.Open(".")
+	if err != nil {
+		return nil, err
+	}
+	defer dir.Close()
+	a := &archiver{dst: dst, dir: dir, known: map[string]bool{}}
+	defer a.discard()
 	out := make(map[string][]ArchivedFile, len(plan))
 	for _, p := range plan {
 		src, err := os.OpenRoot(p.Input.Path)
 		if err != nil {
 			return nil, err
 		}
-		files, err := archiveInput(ctx, src, dst, abs, p.Summary.Files)
+		files, err := a.input(ctx, src, abs, p.Summary.Files)
 		src.Close()
 		if err != nil {
 			return nil, err
 		}
 		out[p.Input.ID] = files
 	}
-	// Persist directory entries before committing their database references.
-	dir, err := dst.Open(".")
-	if err != nil {
+	if err = a.publish(ctx); err != nil {
 		return nil, err
 	}
-	err = dir.Sync()
-	dir.Close()
-	if err != nil {
+	// Persist directory entries before committing their database references.
+	if err = barrier(dir); err != nil {
 		return nil, err
 	}
 	return out, nil
 }
 
-func archiveInput(ctx context.Context, src, dst *os.Root, directory string, files []File) ([]ArchivedFile, error) {
+// archiver writes the files of one Archive call. Content that is already
+// retained, or that another input of the call holds too, is written once.
+type archiver struct {
+	dst     *os.Root
+	dir     *os.File
+	known   map[string]bool // the SHA256 of pending and of verified objects
+	pending []pendingFile
+	bytes   int64 // of the pending files
+}
+
+type pendingFile struct {
+	name string
+	file File
+}
+
+func (a *archiver) input(ctx context.Context, src *os.Root, directory string, files []File) ([]ArchivedFile, error) {
 	out := make([]ArchivedFile, 0, len(files))
 	for _, f := range files {
-		if err := archiveFile(ctx, src, dst, f); err != nil {
+		if err := a.add(ctx, src, f); err != nil {
 			return nil, err
 		}
 		out = append(out, ArchivedFile{f.Name, f.SHA256, f.Bytes, filepath.Join(directory, f.SHA256)})
@@ -88,7 +118,9 @@ func archiveInput(ctx context.Context, src, dst *os.Root, directory string, file
 	return out, nil
 }
 
-func archiveFile(ctx context.Context, src, dst *os.Root, f File) error {
+// add checks one source file and writes its content under a pending name
+// unless the directory or an earlier file of the call holds it.
+func (a *archiver) add(ctx context.Context, src *os.Root, f File) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -105,23 +137,35 @@ func archiveFile(ctx context.Context, src, dst *os.Root, f File) error {
 	if info, err = in.Stat(); err != nil || !info.Mode().IsRegular() || info.Size() != f.Bytes {
 		return errors.New("input storage source changed")
 	}
+	if !a.known[f.SHA256] {
+		if _, err = a.dst.Lstat(f.SHA256); errors.Is(err, os.ErrNotExist) {
+			return a.write(ctx, in, f)
+		}
+		if err != nil {
+			return err
+		}
+		if err = a.verify(ctx, f); err != nil {
+			return err
+		}
+		a.known[f.SHA256] = true
+	}
+	return copySource(ctx, io.Discard, in, f)
+}
+
+func (a *archiver) write(ctx context.Context, in io.Reader, f File) error {
 	var nonce [16]byte
-	if _, err = rand.Read(nonce[:]); err != nil {
+	if _, err := rand.Read(nonce[:]); err != nil {
 		return err
 	}
-	tmp := ".pending-" + hex.EncodeToString(nonce[:])
-	writer, err := dst.OpenFile(tmp, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+	name := pendingPrefix + hex.EncodeToString(nonce[:])
+	writer, err := a.dst.OpenFile(name, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
 	if err != nil {
 		return err
 	}
-	defer func() { _ = dst.Remove(tmp) }()
-	h := sha256.New()
-	n, err := copyArchive(ctx, io.MultiWriter(writer, h), io.LimitReader(in, f.Bytes+1))
-	if err == nil && (n != f.Bytes || hex.EncodeToString(h.Sum(nil)) != f.SHA256) {
-		err = errors.New("input storage source fingerprint mismatch")
-	}
+	a.pending = append(a.pending, pendingFile{name, f})
+	err = copySource(ctx, writer, in, f)
 	if err == nil {
-		err = writer.Sync()
+		err = flushFile(writer)
 	}
 	closeErr := writer.Close()
 	if err != nil {
@@ -130,21 +174,61 @@ func archiveFile(ctx context.Context, src, dst *os.Root, f File) error {
 	if closeErr != nil {
 		return closeErr
 	}
-	// Link publishes without replacing a concurrent or existing object.
-	if err = dst.Link(tmp, f.SHA256); err != nil && !errors.Is(err, os.ErrExist) {
+	a.known[f.SHA256] = true
+	a.bytes += f.Bytes
+	if len(a.pending) >= maxBatchFiles || a.bytes >= maxBatchBytes {
+		return a.publish(ctx)
+	}
+	return nil
+}
+
+// publish gives the pending files their names. No object has its name before
+// its content is durable, so an interrupted call leaves whole objects only.
+func (a *archiver) publish(ctx context.Context) error {
+	if len(a.pending) == 0 {
+		return nil
+	}
+	if err := barrier(a.dir); err != nil {
 		return err
 	}
-	info, err = dst.Lstat(f.SHA256)
+	for len(a.pending) > 0 {
+		p := a.pending[len(a.pending)-1]
+		// Link publishes without replacing a concurrent or existing object.
+		if err := a.dst.Link(p.name, p.file.SHA256); err != nil && !errors.Is(err, os.ErrExist) {
+			return err
+		}
+		if err := a.verify(ctx, p.file); err != nil {
+			return err
+		}
+		a.pending = a.pending[:len(a.pending)-1]
+		if err := a.dst.Remove(p.name); err != nil {
+			return err
+		}
+	}
+	a.bytes = 0
+	return nil
+}
+
+// discard removes what was written and not published.
+func (a *archiver) discard() {
+	for _, p := range a.pending {
+		_ = a.dst.Remove(p.name)
+	}
+}
+
+// verify reads an object back: private, regular and of its fingerprint.
+func (a *archiver) verify(ctx context.Context, f File) error {
+	info, err := a.dst.Lstat(f.SHA256)
 	if err != nil || !info.Mode().IsRegular() || info.Mode().Perm()&0077 != 0 || info.Size() != f.Bytes {
 		return errors.New("input storage object is not a private regular file")
 	}
-	object, err := dst.Open(f.SHA256)
+	object, err := a.dst.Open(f.SHA256)
 	if err != nil {
 		return err
 	}
 	defer object.Close()
-	h.Reset()
-	n, err = copyArchive(ctx, h, io.LimitReader(object, f.Bytes+1))
+	h := sha256.New()
+	n, err := copyArchive(ctx, h, io.LimitReader(object, f.Bytes+1))
 	if err != nil {
 		return err
 	}
@@ -152,6 +236,16 @@ func archiveFile(ctx context.Context, src, dst *os.Root, f File) error {
 		return errors.New("input storage object fingerprint mismatch")
 	}
 	return nil
+}
+
+// copySource copies a source file and checks its fingerprint.
+func copySource(ctx context.Context, dst io.Writer, in io.Reader, f File) error {
+	h := sha256.New()
+	n, err := copyArchive(ctx, io.MultiWriter(dst, h), io.LimitReader(in, f.Bytes+1))
+	if err == nil && (n != f.Bytes || hex.EncodeToString(h.Sum(nil)) != f.SHA256) {
+		err = errors.New("input storage source fingerprint mismatch")
+	}
+	return err
 }
 
 func copyArchive(ctx context.Context, dst io.Writer, src io.Reader) (int64, error) {

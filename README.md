@@ -164,8 +164,11 @@ To retain original inputs for subsequent replay, pass `--inputs-dir DIR`.
 The directory must be private (mode 0700); a missing directory is created.
 Files are copied as `DIR/datasets/TOKEN/<sha256>` with mode 0600 and verified against the
 manifest fingerprint. Objects are published without overwriting existing
-files; existing objects must verify too. Each file is bounded to 256 MiB
-and a retention request to 16 GiB. Keep this directory outside the checkout.
+files; existing objects must verify too. Content that several inputs share is
+stored once. Files get their final names in batches, after their content is
+durable, so an interrupted import leaves no partial object under such a name.
+Each file is bounded to 256 MiB and a retention request to 16 GiB. Keep this
+directory outside the checkout.
 PostgreSQL migration 16 stores only file names, SHA256, sizes and local paths
 in `input_files`; paths and bytes are not exposed through HTTP. Retention
 can be added to a completed metadata import using the same manifest and
