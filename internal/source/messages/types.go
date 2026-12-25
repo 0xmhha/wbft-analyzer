@@ -14,18 +14,22 @@ type Clock struct {
 	SkewMS *int64 `json:"skew_ms,omitempty"`
 }
 type Input struct {
-	ID     string `json:"id"`
-	Kind   string `json:"kind"`
-	Node   string `json:"node"` // Address of the recording node, not a display label.
-	Path   string `json:"path"`
-	SHA256 string `json:"sha256,omitempty"`
+	ID     string     `json:"id"`
+	Kind   string     `json:"kind"`
+	Node   string     `json:"node"` // Address of the recording node, not a display label.
+	Path   string     `json:"path"`
+	SHA256 string     `json:"sha256,omitempty"`
+	window timeWindow // of the manifest, set by Prepare
 }
 type Manifest struct {
 	Format  string       `json:"format"`
 	Name    string       `json:"name"`
 	Network logs.Network `json:"network"`
 	Clock   Clock        `json:"clock"`
-	Inputs  []Input      `json:"inputs"`
+	// FromWall and ToWall are an optional inclusive RFC 3339 window over journal inputs.
+	FromWall string  `json:"from_t,omitempty"`
+	ToWall   string  `json:"to_t,omitempty"`
+	Inputs   []Input `json:"inputs"`
 }
 type File struct {
 	Name   string `json:"name"`

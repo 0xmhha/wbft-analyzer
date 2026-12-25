@@ -160,6 +160,18 @@ or R-01 frame directories, or typed downloader notification directories. The man
 or `ntp`; only `ntp` takes a required nonnegative `skew_ms` bound.
 An optional input `sha256` checks the canonical, sorted file manifest hash.
 
+Optional `from_t` and `to_t` (RFC 3339, both or neither, inclusive) store only
+the records of a time window; they apply to journals only. Give a run manifest
+the same `from_t` and `to_t` to select its events: a core step is kept or
+dropped as a whole on both sides, by the entry time that its events carry. The
+completion before the first kept step stays, because it bounds the clocks of
+that step, and so does the identity record of each run. The whole journal is
+still read and checked, and the statistics describe the whole journal, but each
+run that lost records counts as a partial run. Commands that need a complete
+recording refuse such a dataset. In a journal without entry times a bound that
+falls within a step can leave that step on one side only; the association is
+then refused, never guessed.
+
 To retain original inputs for subsequent replay, pass `--inputs-dir DIR`.
 The directory must be private (mode 0700); a missing directory is created.
 Files are copied as `DIR/datasets/TOKEN/<sha256>` with mode 0600 and verified against the
