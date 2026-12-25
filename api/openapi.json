@@ -3126,6 +3126,12 @@
             "format": "int64",
             "type": "integer"
           },
+          "silent_runs": {
+            "items": {
+              "$ref": "#/components/schemas/MessagesSilentRun"
+            },
+            "type": "array"
+          },
           "status": {
             "type": "string"
           },
@@ -4434,6 +4440,36 @@
           "activation",
           "sha256",
           "version"
+        ],
+        "type": "object"
+      },
+      "MessagesSilentRun": {
+        "additionalProperties": false,
+        "properties": {
+          "from_height": {
+            "type": "string"
+          },
+          "node": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "role": {
+            "type": "string"
+          },
+          "run": {
+            "type": "string"
+          },
+          "to_height": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "node",
+          "reason",
+          "role",
+          "run"
         ],
         "type": "object"
       },

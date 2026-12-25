@@ -569,6 +569,15 @@ only one source are counted and excluded from mixed projection. Coverage keeps
 both datasets' input IDs and clock/gap diagnostics. Companion deletion or changed
 metadata, status or progress invalidates the derived index.
 
+A run that both sources hold can have no message outcome, for example when a
+node is observed after it left the validator set. The answer names such a run in
+`association.silent_runs` with its role, and excludes it from the projection. It
+does not refuse the rebuild when its node started without a signing key, or when
+the stored headers show that the node is in none of the validator sets of the
+heights that the run entered (`ROUND_ENTER`). A run of a validator, and a run
+whose role the sources do not tell, still refuse it; the error names the run and
+the reason. Import the headers of these heights first.
+
 Mixed endpoints use the weaker selected side's evidence grade. Repeated copies
 at the selected grade remain ambiguous; lower-grade alternative observations
 remain diagnostics with source pointers. A wire peer is not substituted for the

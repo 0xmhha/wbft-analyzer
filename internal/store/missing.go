@@ -10,6 +10,7 @@ import (
 	"sort"
 	"strconv"
 
+	derived "github.com/0xmhha/wbft-analyzer/internal/derive/messages"
 	"github.com/0xmhha/wbft-analyzer/internal/derive/missing"
 	"github.com/0xmhha/wbft-analyzer/internal/source/headers"
 	"github.com/0xmhha/wbft-analyzer/internal/source/logs"
@@ -258,6 +259,7 @@ func (s *Store) RebuildMissing(ctx context.Context, id, messageID int64, from, t
 			return errors.New("event progress does not match stored records")
 		}
 		var pairSnapshot string
+		var association derived.AssociationProof
 		if messageID > 0 {
 			m, e := missingSource(ctx, tx, messageID, true)
 			if e != nil {
@@ -273,7 +275,7 @@ func (s *Store) RebuildMissing(ctx context.Context, id, messageID int64, from, t
 			if index.EventDataset != id || index.Association == nil || index.Association.Status != "matched" {
 				return errors.New("missing requires a verified journal/event execution companion")
 			}
-			pairSnapshot = index.Snapshot
+			pairSnapshot, association = index.Snapshot, *index.Association
 		}
 		inputHash, e := missingInputHash(ctx, tx, id)
 		if e != nil {
@@ -304,7 +306,9 @@ func (s *Store) RebuildMissing(ctx context.Context, id, messageID int64, from, t
 		if e != nil {
 			return e
 		}
-		cells, e := missing.BuildRange(heights, events, records, inputs, from, to)
+		// The stored association names the runs of nodes outside the validator
+		// set. Their journals have no checkpoint to give.
+		cells, e := missing.BuildRange(heights, events, derived.WithoutSilentRuns(records, association), inputs, from, to)
 		if e != nil {
 			return e
 		}

@@ -2215,6 +2215,7 @@ export interface components {
             missing_anchors: number;
             /** Format: int64 */
             shared_runs: number;
+            silent_runs?: components["schemas"]["MessagesSilentRun"][];
             status: string;
             /** Format: int64 */
             unanchored_runs: number;
@@ -2508,6 +2509,14 @@ export interface components {
             activation: string;
             sha256: string;
             version: string;
+        };
+        MessagesSilentRun: {
+            from_height?: string;
+            node: string;
+            reason: string;
+            role: string;
+            run: string;
+            to_height?: string;
         };
         MessagesSource: {
             association?: string;

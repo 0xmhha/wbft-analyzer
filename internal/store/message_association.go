@@ -8,6 +8,7 @@ import (
 	"github.com/0xmhha/wbft-analyzer/internal/source/logs"
 	source "github.com/0xmhha/wbft-analyzer/internal/source/messages"
 	"github.com/jackc/pgx/v5"
+	"math/big"
 )
 
 // MessageAssociation assesses two fixed source snapshots without mutating
@@ -94,7 +95,58 @@ func messageAssociation(ctx context.Context, tx pgx.Tx, runID, messageID int64) 
 	if int64(len(events)) != progressA {
 		return derived.AssociationProof{}, errors.New("event source count changed")
 	}
-	return derived.VerifyAssociation(records, events), nil
+	return verifyAssociation(ctx, tx, netA, records, events)
+}
+
+// verifyAssociation gives the proof the validators of the heights whose rounds
+// the events enter. The headers of the network tell them. A height without a
+// stored header, such as the one that was open when a node stopped, has the
+// validators of the height before it unless that one ends an epoch.
+func verifyAssociation(ctx context.Context, tx pgx.Tx, network int64, records []source.Record, events []logs.Event) (derived.AssociationProof, error) {
+	entered := derived.EnteredHeights(events)
+	before := map[string]string{}
+	wanted := []string{}
+	for _, h := range entered {
+		n, ok := new(big.Int).SetString(h, 10)
+		if !ok || n.Sign() < 0 || !n.IsUint64() {
+			continue
+		}
+		wanted = append(wanted, h)
+		if n.Sign() > 0 {
+			before[h] = n.Sub(n, big.NewInt(1)).String()
+			wanted = append(wanted, before[h])
+		}
+	}
+	sets, continues := derived.ValidatorSets{}, map[string]bool{}
+	rows, e := tx.Query(ctx, `SELECT fact->>'number',fact->'validators',coalesce(fact->'epoch_info','{}'::jsonb)='null'::jsonb FROM heights WHERE network_id=$1 AND index_=ANY($2::text[]::numeric[])`, network, wanted)
+	if e != nil {
+		return derived.AssociationProof{}, e
+	}
+	for rows.Next() {
+		var number string
+		var raw []byte
+		var same bool
+		var set []string
+		if e = rows.Scan(&number, &raw, &same); e == nil {
+			e = json.Unmarshal(raw, &set)
+		}
+		if e != nil {
+			rows.Close()
+			return derived.AssociationProof{}, e
+		}
+		sets[number], continues[number] = set, same
+	}
+	e = rows.Err()
+	rows.Close()
+	if e != nil {
+		return derived.AssociationProof{}, e
+	}
+	for _, h := range entered {
+		if _, ok := sets[h]; !ok && continues[before[h]] {
+			sets[h] = sets[before[h]]
+		}
+	}
+	return derived.VerifyAssociationWithValidators(records, events, sets), nil
 }
 
 func readAssociationEvents(ctx context.Context, tx pgx.Tx, id int64) ([]logs.Event, error) {

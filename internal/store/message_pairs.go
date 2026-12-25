@@ -239,9 +239,12 @@ func (s *Store) RebuildMessagePairs(ctx context.Context, id int64, companions ..
 			if int64(len(events)) != sourceProgress {
 				return errors.New("event source count differs from progress")
 			}
-			proof := derived.VerifyAssociation(records, events)
+			proof, e := verifyAssociation(ctx, tx, targetNetwork, records, events)
+			if e != nil {
+				return e
+			}
 			if proof.Status != "matched" {
-				return errors.New("journal/event association is not fully matched")
+				return errors.New(proof.Refusal())
 			}
 			for i := range proof.Anchors {
 				for j := range proof.Anchors[i].Journal {
