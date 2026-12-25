@@ -13,6 +13,7 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/0xmhha/wbft/consensus"
 	"github.com/0xmhha/wbft/observe/event"
 	"github.com/0xmhha/wbft/observe/logcat"
 )
@@ -196,6 +197,15 @@ var hashKeys = keySet("hash", "block.hash", "proposal.hash", "lastProposal.hash"
 var integerKeys = keySet("current.sequence", "current.round", "msg.sequence", "msg.round", "msg.code", "next.seq", "next.round", "next.size", "number", "block.number", "proposal.number", "lastProposal.number", "sequence", "round", "prepares.count", "commits.count", "quorum", "F", "higherRoundChanges.count", "currentRoundChanges.count", "backlogs_size", "diligence", "step", "code", "size")
 var enumKeys = keySet("phase", "what", "timer", "action", "outcome", "cause", "path", "state", "old.state", "new.state", "branch", "via")
 
+// timerNames holds the name of every timer that the core can start.
+var timerNames = func() map[string]bool {
+	m := map[string]bool{}
+	for _, k := range consensus.TimerKinds(consensus.KnownImprovements()) {
+		m[k.String()] = true
+	}
+	return m
+}()
+
 func keySet(keys ...string) map[string]bool {
 	m := map[string]bool{}
 	for _, k := range keys {
@@ -211,7 +221,7 @@ func safeEnum(k, v string) bool {
 	case "what":
 		vs = "PREPARE|COMMIT|ROUND_CHANGE|F_PLUS_ONE"
 	case "timer":
-		vs = "round|retry|future|round_proposal"
+		return timerNames[v]
 	case "action":
 		vs = "handle"
 	case "outcome":

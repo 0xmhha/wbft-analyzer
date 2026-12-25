@@ -2621,6 +2621,12 @@ height, round, generation and timeout hash. Native journals and scheduler
 snapshots retain all five cancellation kinds. Decoding this metadata does not
 prove arm ownership, delivery, signing, application execution or physical recovery.
 
+Event files and node logs name the same timer, and the replay state lists it as
+`validator_start`. The round analysis never takes its expiry, or a node record of
+a timer without a name, for the end of a round. A dataset that was imported before
+the reader knew this timer does not have it; import the original files under a new
+dataset name.
+
 Missing nil-versus-empty validator key witnesses remain `unsupported_profile`
 and not comparable; they are not successful replay or an output mismatch.
 Selected restore or original WAL-read sources remain explicitly

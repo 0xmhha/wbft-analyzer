@@ -12,9 +12,9 @@ import (
 // TestNewerCoreEventValues: the event values the core added after the
 // revision that knew bits 25 to 30 pass the pinned schema. A prefilter
 // MSG_OUTCOME may name the receive-failure cache (cached_signature,
-// cached_membership), a high-S signature (high_s) or a non-canonical
-// ROUND-CHANGE (noncanonical), and NODE_START may declare the activation of
-// roundChangeDomain.
+// cached_membership), a high-S signature (high_s), a non-canonical
+// ROUND-CHANGE (noncanonical) or a code of the earlier protocol (legacy_code),
+// and NODE_START may declare the activation of roundChangeDomain.
 func TestNewerCoreEventValues(t *testing.T) {
 	lines := strings.Split(strings.TrimSpace(string(fixture(t))), "\n")
 	const prefilter = 14 // the prefilter duplicate drop
@@ -22,7 +22,7 @@ func TestNewerCoreEventValues(t *testing.T) {
 		t.Fatal("fixture lines moved")
 	}
 	variants := map[string][]string{}
-	for _, reason := range []string{"cached_signature", "cached_membership", "high_s", "noncanonical"} {
+	for _, reason := range []string{"cached_signature", "cached_membership", "high_s", "noncanonical", "legacy_code"} {
 		v := append([]string(nil), lines...)
 		v[prefilter] = strings.Replace(v[prefilter], `"reason":"duplicate"`, `"reason":"`+reason+`"`, 1)
 		variants["MSG_OUTCOME reason "+reason] = v

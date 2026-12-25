@@ -5,6 +5,7 @@ package rounds
 import (
 	"math/big"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/0xmhha/wbft-analyzer/internal/source/logs"
@@ -56,9 +57,12 @@ func Derive(events []logs.Event) Summary {
 			delete(pending, key)
 		case event.TimerFire:
 			// Native timers name their kind; only a current round timer
-			// expiry starts a timeout round change. Legacy log lines
-			// carry no timer field and keep the previous correlation.
-			if timer, named := rec.Fields["timer"]; named && (timer != "round" || rec.Fields["stale"] == true) {
+			// expiry starts a timeout round change. A native record without
+			// a name had one that the reader did not know, so it is no
+			// evidence of a round timer. Legacy log lines carry no timer
+			// field and keep the previous correlation.
+			timer, named := rec.Fields["timer"]
+			if !named && strings.HasPrefix(e.Profile, "wbft@") || named && (timer != "round" || rec.Fields["stale"] == true) {
 				continue
 			}
 			if rec.View != nil {
