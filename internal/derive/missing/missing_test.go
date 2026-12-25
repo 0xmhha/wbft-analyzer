@@ -270,6 +270,10 @@ func TestCompleteActiveCaptureCoversSkippedCoreHeights(t *testing.T) {
 	if c := target(rows, ins); c.Class != "NOT_SENT" || c.Reason != "complete_active_event_capture" || c.ReceiverCoverage != 0 || c.EvidenceCount != 4 {
 		t.Fatal(c)
 	}
+	skipped := native(address(1), 5, event.Health, "2", "0", map[string]any{"what": "sign_floor_skip", "code": "19", "h": "2"})
+	if c := target(append(rows[:4:4], skipped), ins); c.Class != "NOT_SENT" || c.Reason != "sign_state_unproven" || c.EvidenceCount != 5 {
+		t.Fatal("held back vote not explained", c)
+	}
 	if c := target(rows[:3], ins); c.Class != "UNKNOWN" {
 		t.Fatal("live prefix claimed capture end", c)
 	}
@@ -343,5 +347,50 @@ func TestRangeBoundsCellsBeforeAllocationAndKeepsCanonicalHeads(t *testing.T) {
 		if c.Validator == node && (c.Class != "NOT_SENT" || c.Reason != "complete_active_event_capture") {
 			t.Fatal("outside-range canonical heads lost", c)
 		}
+	}
+}
+
+func TestHeldBackVoteNamesTheUnprovenSignState(t *testing.T) {
+	skipped := func(run, height string) logs.Event {
+		e := native(address(1), 4, event.Health, height, "0", map[string]any{"what": "sign_floor_skip", "code": "19", "h": height})
+		e.Run = run
+		return e
+	}
+	for _, c := range []struct {
+		name, floor, status string
+		skip                logs.Event
+		want                string
+	}{
+		{"above the floor", "0", "set", skipped("run", "1"), "sign_state_unproven"},
+		{"no floor", "", "", skipped("run", "1"), "sign_state_unproven"},
+		{"at the floor", "1", "set", skipped("run", "1"), "sign_floor"},
+		{"another height", "0", "set", skipped("run", "2"), "closed_native_view"},
+		{"another run", "0", "set", skipped("other", "1"), "closed_native_view"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			rows, ins := coverageRows(address(1))
+			if c.floor != "" {
+				rows[0].Record.Fields["sign_floor_height"] = c.floor
+				rows[0].Record.Fields["sign_floor_status"] = c.status
+			}
+			cells, err := Build([]Height{baseHeight()}, append(rows, c.skip), nil, ins)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, x := range cells {
+				if x.Validator != address(1) {
+					continue
+				}
+				points := 0
+				for _, e := range x.Evidence {
+					if e.Role == "sign_floor_skip" && e.Source.Ordinal == 4 {
+						points++
+					}
+				}
+				if x.Class != "NOT_SENT" || x.Reason != c.want || (points == 1) != (c.want == "sign_state_unproven") {
+					t.Errorf("%s: %s %s with %d pointers to the skip, want NOT_SENT %s", x.Phase, x.Class, x.Reason, points, c.want)
+				}
+			}
+		})
 	}
 }

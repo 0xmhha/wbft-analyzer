@@ -707,11 +707,23 @@ cannot establish that the height was captured. Conflicting or ambiguous inputs,
 journal gaps, missing clocks and foreign hashes retain unknown classifications.
 Journal checkpoints never supply receiver coverage. An observer, open prefix,
 lost records or opaque identity remains unknown. Active sign-floor
-metadata retains its original node-start evidence. Missing projection version 3
+metadata retains its original node-start evidence. Missing projection version 4
 requires an explicit `reindex missing`; older stored indexes are stale. Its
 snapshot binds the companion records and all checkpoint headers, including
 context outside the displayed range. Exact journal evidence opens in the
 message dataset, while event coverage points open in the event run.
+
+Two reasons of `NOT_SENT` name a validator that held back its votes on purpose
+because it runs with a key whose earlier votes it may not know. It is not a
+fault of the validator, and the votes are still absent:
+
+- `sign_floor`: the height is not above the sign floor of the start record.
+- `sign_state_unproven`: the height is above that floor, but the node recorded
+  `HEALTH` `sign_floor_skip` for it. The sign state did not yet prove that no
+  former process with the same key signed there. A node that starts without its
+  sign state records such heights during its catch-up and for about 12 seconds
+  after it. The evidence points to the `HEALTH` record.
+
 Sender capture coverage is never counted as receiver coverage. Original event and header pointers remain
 available from a selected matrix cell, including a replay link.
 
