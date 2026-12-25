@@ -1,6 +1,7 @@
 package messages
 
 import (
+	"bufio"
 	"context"
 	"encoding/json"
 	"errors"
@@ -64,7 +65,8 @@ func readFrames(ctx context.Context, p Prepared, emit func(Record) error) (Stats
 	var cacheRows []*cacheRawRecord
 	sawSync := false
 	sawCache := false
-	enc := json.NewEncoder(spool)
+	written := bufio.NewWriterSize(spool, spoolBuffer)
+	enc := json.NewEncoder(written)
 	stats, readErr := readFramesRaw(ctx, p, func(r Record) error {
 		sawSync = sawSync || r.SyncTrace != nil || r.SyncControl != nil
 		if r.cacheRaw != nil {
@@ -91,6 +93,9 @@ func readFrames(ctx context.Context, p Prepared, emit func(Record) error) (Stats
 		}
 		return nil
 	})
+	if err := written.Flush(); err != nil {
+		return Stats{}, errors.New("cannot spool frame metadata")
+	}
 	if readErr != nil && (domainprofile.Unsupported(readErr) || len(selected) > 0 || errors.Is(readErr, errOwnFrameProvenance) || errors.Is(readErr, errSchedulerFrameSource) || len(schedulerRows) > 0 || sawCache || errors.Is(readErr, errCacheFrameSource) || sawSync || errors.Is(readErr, errSyncSource)) {
 		return Stats{}, readErr
 	}
@@ -129,7 +134,7 @@ func readFrames(ctx context.Context, p Prepared, emit func(Record) error) (Stats
 	if _, err = spool.Seek(0, io.SeekStart); err != nil {
 		return Stats{}, errors.New("cannot rewind frame metadata")
 	}
-	decoder := json.NewDecoder(spool)
+	decoder := json.NewDecoder(bufio.NewReaderSize(spool, spoolBuffer))
 	for {
 		if err := ctx.Err(); err != nil {
 			return stats, err

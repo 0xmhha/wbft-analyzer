@@ -41,6 +41,8 @@ func readJournalRaw(ctx context.Context, p Prepared, chain, genesis string, emit
 		return s, errors.New("cannot open journal input")
 	}
 	defer root.Close()
+	boundaries := journalBoundaries{root: root}
+	defer boundaries.close()
 	ends := map[string]int64{}
 	rd, e := journal.OpenReader(nil, p.Input.Path)
 	if e != nil {
@@ -76,17 +78,9 @@ func readJournalRaw(ctx context.Context, p Prepared, chain, genesis string, emit
 			return s, errors.New("journal damaged or incomplete; readable prefix retained")
 		}
 		name := fmt.Sprintf("%020d.wal", pos.Segment)
-		f, e := root.Open(name)
-		if e != nil {
-			return s, errors.New("cannot verify journal boundary")
+		if ends[name], e = boundaries.end(name, pos.Offset); e != nil {
+			return s, e
 		}
-		var length [4]byte
-		_, e = f.ReadAt(length[:], pos.Offset)
-		f.Close()
-		if e != nil {
-			return s, errors.New("cannot read journal boundary")
-		}
-		ends[name] = pos.Offset + 8 + int64(binary.BigEndian.Uint32(length[:]))
 		r := Record{Input: p.Input.ID, File: fmt.Sprintf("%020d.wal", pos.Segment), Ordinal: s.Records + 1, Offset: &pos.Offset, Seq: number(rec.JSeq), Node: p.Summary.Node, Run: run}
 		if b, ok := rec.Body.(*journal.SegmentRec); ok {
 			domain, e = domainRegistry.Observe(b)
@@ -329,6 +323,38 @@ func readJournalRaw(ctx context.Context, p Prepared, chain, genesis string, emit
 			return s, e
 		}
 		observe(&s, r)
+	}
+}
+
+// journalBoundaries reads the frame lengths of the segments. It keeps the
+// segment of the last record open, because a segment has very many records.
+type journalBoundaries struct {
+	root *os.Root
+	name string
+	file *os.File
+}
+
+// end returns the end of the frame at offset in the segment name.
+func (b *journalBoundaries) end(name string, offset int64) (int64, error) {
+	if b.file == nil || b.name != name {
+		b.close()
+		f, err := b.root.Open(name)
+		if err != nil {
+			return 0, errors.New("cannot verify journal boundary")
+		}
+		b.name, b.file = name, f
+	}
+	var length [4]byte
+	if _, err := b.file.ReadAt(length[:], offset); err != nil {
+		return 0, errors.New("cannot read journal boundary")
+	}
+	return offset + 8 + int64(binary.BigEndian.Uint32(length[:])), nil
+}
+
+func (b *journalBoundaries) close() {
+	if b.file != nil {
+		_ = b.file.Close()
+		b.file = nil
 	}
 }
 

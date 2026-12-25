@@ -1,6 +1,7 @@
 package messages
 
 import (
+	"bufio"
 	"context"
 	"encoding/hex"
 	"encoding/json"
@@ -341,13 +342,17 @@ func finishJournalCache(rows []*cacheRawRecord) error {
 	return nil
 }
 
+// spoolBuffer keeps a metadata spool from one system call for each record.
+const spoolBuffer = 256 << 10
+
 func readJournal(ctx context.Context, p Prepared, chain, genesis string, emit func(Record) error) (Stats, error) {
 	spool, err := os.CreateTemp("", "wbft-journal-cache-*")
 	if err != nil {
 		return Stats{}, errors.New("cannot create journal metadata spool")
 	}
 	defer func() { _ = spool.Close(); _ = os.Remove(spool.Name()) }()
-	encoder := json.NewEncoder(spool)
+	written := bufio.NewWriterSize(spool, spoolBuffer)
+	encoder := json.NewEncoder(written)
 	var rows []*cacheRawRecord
 	sawSync := false
 	stats, readErr := readJournalRaw(ctx, p, chain, genesis, func(r Record) error {
@@ -360,6 +365,9 @@ func readJournal(ctx context.Context, p Prepared, chain, genesis string, emit fu
 		}
 		return encoder.Encode(r)
 	})
+	if err = written.Flush(); err != nil {
+		return Stats{}, errors.New("cannot write journal metadata spool")
+	}
 	if domainprofile.Unsupported(readErr) || errors.Is(readErr, domainprofile.ErrInvalid) || errors.Is(readErr, ErrValidatorStartRestoreSource) || errors.Is(readErr, ErrReceiveFailureSource) || errors.Is(readErr, ErrRetrySource) || errors.Is(readErr, errCacheFrameSource) || errors.Is(readErr, errSyncSource) || errors.Is(readErr, restorerecord.ErrVersion) || RuntimeSource(readErr) {
 		return Stats{}, readErr
 	}
@@ -406,7 +414,7 @@ func readJournal(ctx context.Context, p Prepared, chain, genesis string, emit fu
 	if _, err = spool.Seek(0, io.SeekStart); err != nil {
 		return Stats{}, errors.New("cannot rewind journal metadata")
 	}
-	decoder := json.NewDecoder(spool)
+	decoder := json.NewDecoder(bufio.NewReaderSize(spool, spoolBuffer))
 	for {
 		if err = ctx.Err(); err != nil {
 			return stats, err
