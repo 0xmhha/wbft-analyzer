@@ -69,10 +69,10 @@ func TestRecordedCauseNativeProposerAndRoundTimer(t *testing.T) {
 	if got.Cause != "f_plus_one" || got.Confidence != "recorded" || got.CauseLine != 2 || got.Proposer != proposer {
 		t.Fatal(got)
 	}
-	// Without a recorded cause, a stale timer or a timer other than the
-	// round timer does not explain a round change.
+	// Without a recorded cause, a stale timer, a timer other than the round
+	// timer or a timer without a name does not explain a round change.
 	plain := native(event.RoundEnter, "5", "1", 2, map[string]any{})
-	for _, f := range []map[string]any{{"timer": "round", "stale": true}, {"timer": "round_proposal", "stale": false}, {"timer": "future", "stale": false}} {
+	for _, f := range []map[string]any{{"timer": "round", "stale": true}, {"timer": "round_proposal", "stale": false}, {"timer": "future", "stale": false}, {"timer": "validator_start", "stale": false}, {"stale": false}, {}} {
 		x := native(event.TimerFire, "5", "0", 1, f)
 		if got := Derive([]logs.Event{x, plain}).Transitions[0]; got.Cause != "unknown" || got.Confidence != "unknown" {
 			t.Fatal(f, got)
