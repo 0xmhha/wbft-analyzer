@@ -15,6 +15,7 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/0xmhha/wbft-analyzer/internal/source/logs"
 )
@@ -68,6 +69,13 @@ func Prepare(ctx context.Context, m Manifest) ([]Prepared, json.RawMessage, erro
 	} else if m.Clock.SkewMS != nil {
 		return nil, nil, errors.New("skew_ms applies only to ntp")
 	}
+	limits, e := parseWindow(m.FromWall, m.ToWall)
+	if e != nil {
+		return nil, nil, e
+	}
+	if !limits.all() {
+		m.FromWall, m.ToWall = limits.from.Format(time.RFC3339Nano), limits.to.Format(time.RFC3339Nano)
+	}
 	ids := map[string]bool{}
 	out := []Prepared{}
 	sums := []Summary{}
@@ -75,8 +83,12 @@ func Prepare(ctx context.Context, m Manifest) ([]Prepared, json.RawMessage, erro
 		if !logs.Identifier(in.ID) || ids[in.ID] || !addressPattern.MatchString(in.Node) || (in.Kind != "journal" && in.Kind != "frames" && in.Kind != "sync_notifications") {
 			return nil, nil, errors.New("invalid message input")
 		}
+		if !limits.all() && in.Kind != "journal" {
+			return nil, nil, errors.New("a message time window applies to journal inputs only")
+		}
 		ids[in.ID] = true
 		in.Node = strings.ToLower(in.Node)
+		in.window = limits
 		sum, e := Fingerprint(ctx, in)
 		if e != nil {
 			return nil, nil, e
@@ -95,8 +107,10 @@ func Prepare(ctx context.Context, m Manifest) ([]Prepared, json.RawMessage, erro
 		Normalizer        string    `json:"normalizer"`
 		SigningNormalizer string    `json:"signing_normalizer"`
 		Clock             Clock     `json:"clock"`
+		FromWall          string    `json:"from_t,omitempty"`
+		ToWall            string    `json:"to_t,omitempty"`
 		Inputs            []Summary `json:"inputs"`
-	}{Format, Normalizer, SigningNormalizer, m.Clock, sums})
+	}{Format, Normalizer, SigningNormalizer, m.Clock, m.FromWall, m.ToWall, sums})
 	return out, meta, nil
 }
 

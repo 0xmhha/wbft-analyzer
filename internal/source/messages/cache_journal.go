@@ -355,7 +355,14 @@ func readJournal(ctx context.Context, p Prepared, chain, genesis string, emit fu
 	encoder := json.NewEncoder(written)
 	var rows []*cacheRawRecord
 	sawSync := false
+	var selected *journalWindow
+	if !p.Input.window.all() {
+		selected = newJournalWindow(p.Input.window)
+	}
 	stats, readErr := readJournalRaw(ctx, p, chain, genesis, func(r Record) error {
+		if selected != nil {
+			selected.observe(r)
+		}
 		sawSync = sawSync || r.syncJournal
 		if r.cacheRaw != nil {
 			rows = append(rows, r.cacheRaw)
@@ -435,9 +442,15 @@ func readJournal(ctx context.Context, p Prepared, chain, genesis string, emit fu
 		if source, ok := syncProofs[k]; ok {
 			r.SyncTrace, r.SyncControl, r.SyncEvidence = source.SyncTrace, source.SyncControl, source.SyncEvidence
 		}
+		if selected != nil && !selected.includes(r) {
+			continue
+		}
 		if err = emit(r); err != nil {
 			return stats, err
 		}
+	}
+	if selected != nil {
+		stats.PartialRuns += selected.partialRuns()
 	}
 	return stats, readErr
 }
