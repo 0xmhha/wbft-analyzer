@@ -22,6 +22,7 @@ type AssociationProof struct {
 	MissingAnchors     int64               `json:"missing_anchors"`
 	ConflictingAnchors int64               `json:"conflicting_anchors"`
 	Anchors            []AssociationAnchor `json:"anchors"`
+	SilentRuns         []SilentRun         `json:"silent_runs,omitempty"`
 }
 type AssociationAnchor struct {
 	ClockBasis string   `json:"clock_basis"`
@@ -54,7 +55,15 @@ func canonicalNode(n string) string {
 // recorded step clocks, not names or overlapping wall windows. Simulator
 // seeds can reuse node/run IDs across different scenarios. Missing anchors
 // do not prove identity, and a contradictory anchor refuses the association.
+// A shared run without outcomes refuses it too, unless the events show that
+// its node started without a signing key.
 func VerifyAssociation(records []source.Record, events []logs.Event) AssociationProof {
+	return VerifyAssociationWithValidators(records, events, nil)
+}
+
+// VerifyAssociationWithValidators also accepts a shared run without outcomes
+// whose node is in none of the validator sets of the heights that it entered.
+func VerifyAssociationWithValidators(records []source.Record, events []logs.Event, sets ValidatorSets) AssociationProof {
 	journalEngines, eventEngines := associationEngines(records, events)
 	j, e := map[anchorKey]*outcomeAnchor{}, map[anchorKey]*outcomeAnchor{}
 	jruns, eruns := map[[2]string]bool{}, map[[2]string]bool{}
@@ -158,8 +167,21 @@ func VerifyAssociation(records []source.Record, events []logs.Event) Association
 		ordered = append(ordered, k)
 		anchored[[2]string{k.node, k.run}] = true
 	}
+	silent := [][2]string{}
 	for k := range shared {
 		if !anchored[k] {
+			silent = append(silent, k)
+		}
+	}
+	sort.Slice(silent, func(i, j int) bool {
+		a, b := silent[i], silent[j]
+		return a[0] < b[0] || a[0] == b[0] && a[1] < b[1]
+	})
+	if len(silent) > 0 {
+		out.SilentRuns = silentRuns(silent, events, sets)
+	}
+	for _, x := range out.SilentRuns {
+		if x.Role != roleNotValidator {
 			out.UnanchoredRuns++
 		}
 	}
